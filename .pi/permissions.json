@@ -3,7 +3,8 @@
     "agents": {
         "*": {
             "bash": {
-                "make": "allow"
+                "make": "allow",
+                "swift": "allow"
             }
         }
     }
