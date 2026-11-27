@@ -21,6 +21,7 @@ enum TranscriptionError: Error, Equatable {
     case rateLimited
     case providerUnavailable(status: Int)
     case redirected
+    case requestRejected(promptSent: Bool)
     case unexpectedStatus(Int)
     case invalidResponse
     case emptyTranscription
@@ -41,6 +42,10 @@ extension TranscriptionError: LocalizedError {
             "The transcription service is unavailable. Try again later."
         case .redirected:
             "The endpoint redirected the request. Check the endpoint and the access headers."
+        case .requestRejected(let promptSent):
+            promptSent
+                ? "The provider rejected the request. Try clearing the prompt in Settings."
+                : "The provider rejected the request. Check the model in Settings."
         case .unexpectedStatus:
             "The transcription service returned an unexpected status."
         case .invalidResponse:

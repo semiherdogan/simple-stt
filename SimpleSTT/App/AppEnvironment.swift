@@ -90,7 +90,8 @@ final class LiveTranscriptionEngineProvider: TranscriptionEngineProviding {
             endpoint: endpoint,
             model: model,
             apiKey: try keychain.read(),
-            headers: headers
+            headers: headers,
+            prompt: settings.requestPrompt
         )
         return OpenAICompatibleEngine(configuration: configuration, session: session)
     }

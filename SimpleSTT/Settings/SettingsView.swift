@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SettingsView: View {
     static let formWidth: CGFloat = 460
+    static let promptMinLines = 3
+    static let promptMaxLines = 6
 
     @Bindable var settings: SettingsStore
     let keychain: KeychainStore
@@ -18,6 +20,11 @@ struct SettingsView: View {
                 TextField("Endpoint", text: $settings.endpoint, prompt: Text("https://api.example.com/v1"))
                 endpointStatus
                 TextField("Model", text: $settings.model)
+                TextField("Prompt", text: $settings.prompt, axis: .vertical)
+                    .lineLimit(Self.promptMinLines...Self.promptMaxLines)
+                Text("Sent with every request as a hint: names, terms and preferred spellings. Leave empty to send nothing. Support depends on the provider.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 SecureField("API Key", text: $apiKey)
                     .onChange(of: apiKey, saveAPIKey)
                 if let keychainError {

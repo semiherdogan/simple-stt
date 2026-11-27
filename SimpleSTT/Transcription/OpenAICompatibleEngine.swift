@@ -6,6 +6,7 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
         let model: String
         let apiKey: String?
         var headers: [HTTPHeaderField] = []
+        var prompt: String?
     }
 
     // A redirected POST turns into a GET and would forward credentials to another host, so 3xx is delivered as is.
@@ -34,9 +35,11 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
     private enum Status {
         static let successRange = 200..<300
         static let redirectRange = 300..<400
+        static let badRequest = 400
         static let unauthorized = 401
         static let forbidden = 403
         static let notFound = 404
+        static let unprocessableContent = 422
         static let tooManyRequests = 429
         static let serverErrorRange = 500..<600
     }
@@ -44,6 +47,7 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
     private enum Field {
         static let file = "file"
         static let model = "model"
+        static let prompt = "prompt"
     }
 
     private struct ResponseBody: Decodable {
@@ -87,7 +91,7 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
         guard let http = response as? HTTPURLResponse else {
             throw TranscriptionError.invalidResponse
         }
-        try Self.validate(status: http.statusCode)
+        try Self.validate(status: http.statusCode, promptSent: promptToSend != nil)
 
         guard let body = try? JSONDecoder().decode(ResponseBody.self, from: data) else {
             throw TranscriptionError.invalidResponse
@@ -100,6 +104,9 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
     private func makeURLRequest(for request: TranscriptionRequest) -> URLRequest {
         var form = MultipartFormData()
         form.addField(name: Field.model, value: configuration.model)
+        if let prompt = promptToSend {
+            form.addField(name: Field.prompt, value: prompt)
+        }
         form.setFile(name: Field.file, filename: request.filename, mimeType: request.mimeType, data: request.audio)
 
         var urlRequest = URLRequest(url: configuration.endpoint)
@@ -115,12 +122,19 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
         return urlRequest
     }
 
-    private static func validate(status: Int) throws {
+    private var promptToSend: String? {
+        guard let prompt = configuration.prompt, !prompt.isEmpty else { return nil }
+        return prompt
+    }
+
+    private static func validate(status: Int, promptSent: Bool) throws {
         switch status {
         case Status.successRange:
             return
         case Status.redirectRange:
             throw TranscriptionError.redirected
+        case Status.badRequest, Status.unprocessableContent:
+            throw TranscriptionError.requestRejected(promptSent: promptSent)
         case Status.unauthorized, Status.forbidden:
             throw TranscriptionError.authenticationFailed(status: status)
         case Status.notFound:

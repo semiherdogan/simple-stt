@@ -35,6 +35,7 @@ final class SettingsStore {
     enum DefaultsKey {
         static let endpoint = "settings.endpoint"
         static let model = "settings.model"
+        static let prompt = "settings.prompt"
         static let pushToTalkKey = "settings.pushToTalkKey"
         static let overlayPosition = "settings.overlayPosition"
         static let restoreClipboard = "settings.restoreClipboard"
@@ -54,6 +55,10 @@ final class SettingsStore {
         didSet { defaults.set(model, forKey: DefaultsKey.model) }
     }
 
+    var prompt: String {
+        didSet { defaults.set(prompt, forKey: DefaultsKey.prompt) }
+    }
+
     var pushToTalkKey: PushToTalkKey {
         didSet { defaults.set(pushToTalkKey.rawValue, forKey: DefaultsKey.pushToTalkKey) }
     }
@@ -70,6 +75,7 @@ final class SettingsStore {
         self.defaults = defaults
         endpoint = defaults.string(forKey: DefaultsKey.endpoint) ?? ""
         model = defaults.string(forKey: DefaultsKey.model) ?? ""
+        prompt = defaults.string(forKey: DefaultsKey.prompt) ?? ""
         pushToTalkKey = defaults.string(forKey: DefaultsKey.pushToTalkKey).flatMap(PushToTalkKey.init(rawValue:))
             ?? Self.defaultPushToTalkKey
         overlayPosition = defaults.string(forKey: DefaultsKey.overlayPosition).flatMap(OverlayPosition.init(rawValue:))
@@ -84,6 +90,11 @@ final class SettingsStore {
 
     var trimmedModel: String {
         model.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var requestPrompt: String? {
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     func validatedEndpointAndModel() throws -> (endpoint: URL, model: String) {

@@ -11,6 +11,8 @@ struct TranscriptionEngineTests {
         .rateLimited,
         .providerUnavailable(status: 503),
         .redirected,
+        .requestRejected(promptSent: true),
+        .requestRejected(promptSent: false),
         .unexpectedStatus(418),
         .invalidResponse,
         .emptyTranscription,
