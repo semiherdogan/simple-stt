@@ -42,11 +42,13 @@ final class SettingsStore {
         static let engineKind = "settings.engineKind"
         // Pre-per-shortcut global language setting, read only to migrate into shortcuts.
         static let legacyDictationLanguage = "settings.dictationLanguage"
+        static let hasCompletedOnboarding = "settings.hasCompletedOnboarding"
     }
 
     static let defaultShortcutKey = ModifierKey.rightCommand
     static let defaultOverlayPosition = OverlayPosition.notch
-    static let defaultEngineKind = TranscriptionEngineKind.openAICompatible
+    static let defaultEngineKind = TranscriptionEngineKind.appleDictation
+    static let defaultHasCompletedOnboarding = false
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -73,15 +75,33 @@ final class SettingsStore {
         didSet { defaults.set(engineKind.rawValue, forKey: DefaultsKey.engineKind) }
     }
 
+    var hasCompletedOnboarding: Bool {
+        didSet { defaults.set(hasCompletedOnboarding, forKey: DefaultsKey.hasCompletedOnboarding) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        endpoint = defaults.string(forKey: DefaultsKey.endpoint) ?? ""
+        let loadedEndpoint = defaults.string(forKey: DefaultsKey.endpoint) ?? ""
+        endpoint = loadedEndpoint
         model = defaults.string(forKey: DefaultsKey.model) ?? ""
         shortcuts = Self.loadShortcuts(from: defaults)
         overlayPosition = defaults.string(forKey: DefaultsKey.overlayPosition).flatMap(OverlayPosition.init(rawValue:))
             ?? Self.defaultOverlayPosition
-        engineKind = defaults.string(forKey: DefaultsKey.engineKind).flatMap(TranscriptionEngineKind.init(rawValue:))
-            ?? Self.defaultEngineKind
+        engineKind = Self.resolvedEngineKind(
+            storedRawValue: defaults.string(forKey: DefaultsKey.engineKind),
+            endpoint: loadedEndpoint
+        )
+        hasCompletedOnboarding = defaults.object(forKey: DefaultsKey.hasCompletedOnboarding) as? Bool
+            ?? Self.defaultHasCompletedOnboarding
+    }
+
+    // Infer the remote engine for upgraded installs that saved an endpoint before engineKind existed.
+    static func resolvedEngineKind(storedRawValue: String?, endpoint: String) -> TranscriptionEngineKind {
+        if let stored = storedRawValue.flatMap(TranscriptionEngineKind.init(rawValue:)) {
+            return stored
+        }
+        let hasEndpoint = !endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return hasEndpoint ? .openAICompatible : defaultEngineKind
     }
 
     func fillUnsetLanguages(with suggestion: String?) {

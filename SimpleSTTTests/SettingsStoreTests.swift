@@ -34,17 +34,31 @@ struct SettingsStoreTests {
         }
     }
 
-    @Test func engineKindDefaultsToOpenAICompatible() {
+    @Test func engineKindDefaultsToAppleDictation() {
         withIsolatedDefaults { defaults, _ in
-            #expect(SettingsStore(defaults: defaults).engineKind == .openAICompatible)
+            #expect(SettingsStore(defaults: defaults).engineKind == .appleDictation)
         }
     }
 
     @Test func engineKindPersists() {
         withIsolatedDefaults { defaults, _ in
-            SettingsStore(defaults: defaults).engineKind = .appleDictation
-            #expect(defaults.string(forKey: SettingsStore.DefaultsKey.engineKind) == TranscriptionEngineKind.appleDictation.rawValue)
-            #expect(SettingsStore(defaults: defaults).engineKind == .appleDictation)
+            SettingsStore(defaults: defaults).engineKind = .openAICompatible
+            #expect(defaults.string(forKey: SettingsStore.DefaultsKey.engineKind) == TranscriptionEngineKind.openAICompatible.rawValue)
+            #expect(SettingsStore(defaults: defaults).engineKind == .openAICompatible)
+        }
+    }
+
+    @Test func onboardingDefaultsToNotCompleted() {
+        withIsolatedDefaults { defaults, _ in
+            #expect(!SettingsStore(defaults: defaults).hasCompletedOnboarding)
+        }
+    }
+
+    @Test func onboardingCompletionPersists() {
+        withIsolatedDefaults { defaults, _ in
+            SettingsStore(defaults: defaults).hasCompletedOnboarding = true
+            #expect(defaults.bool(forKey: SettingsStore.DefaultsKey.hasCompletedOnboarding))
+            #expect(SettingsStore(defaults: defaults).hasCompletedOnboarding)
         }
     }
 
@@ -52,6 +66,44 @@ struct SettingsStoreTests {
         withIsolatedDefaults { defaults, _ in
             defaults.set("unknown", forKey: SettingsStore.DefaultsKey.engineKind)
             #expect(SettingsStore(defaults: defaults).engineKind == SettingsStore.defaultEngineKind)
+        }
+    }
+
+    @Test func noStoredEngineWithConfiguredEndpointInfersOpenAICompatible() {
+        withIsolatedDefaults { defaults, _ in
+            defaults.set("https://api.example.com/v1", forKey: SettingsStore.DefaultsKey.endpoint)
+            #expect(SettingsStore(defaults: defaults).engineKind == .openAICompatible)
+            #expect(defaults.string(forKey: SettingsStore.DefaultsKey.engineKind) == nil)
+        }
+    }
+
+    @Test func noStoredEngineWithWhitespaceEndpointGivesAppleDictation() {
+        withIsolatedDefaults { defaults, _ in
+            defaults.set("  \n\t ", forKey: SettingsStore.DefaultsKey.endpoint)
+            #expect(SettingsStore(defaults: defaults).engineKind == .appleDictation)
+        }
+    }
+
+    @Test func storedAppleDictationWithConfiguredEndpointStaysAppleDictation() {
+        withIsolatedDefaults { defaults, _ in
+            defaults.set("https://api.example.com/v1", forKey: SettingsStore.DefaultsKey.endpoint)
+            defaults.set(TranscriptionEngineKind.appleDictation.rawValue, forKey: SettingsStore.DefaultsKey.engineKind)
+            #expect(SettingsStore(defaults: defaults).engineKind == .appleDictation)
+        }
+    }
+
+    @Test func storedOpenAICompatibleWithNoEndpointStaysOpenAICompatible() {
+        withIsolatedDefaults { defaults, _ in
+            defaults.set(TranscriptionEngineKind.openAICompatible.rawValue, forKey: SettingsStore.DefaultsKey.engineKind)
+            #expect(SettingsStore(defaults: defaults).engineKind == .openAICompatible)
+        }
+    }
+
+    @Test func unknownStoredEngineKindWithConfiguredEndpointInfersOpenAICompatible() {
+        withIsolatedDefaults { defaults, _ in
+            defaults.set("unknown", forKey: SettingsStore.DefaultsKey.engineKind)
+            defaults.set("https://api.example.com/v1", forKey: SettingsStore.DefaultsKey.endpoint)
+            #expect(SettingsStore(defaults: defaults).engineKind == .openAICompatible)
         }
     }
 

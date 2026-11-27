@@ -6,6 +6,8 @@ struct AppleDictationEngine: TranscriptionEngine {
     static let channelCount: AVAudioChannelCount = 1
     static let sampleFormat = AVAudioCommonFormat.pcmFormatInt16
     static let bytesPerSample = MemoryLayout<Int16>.size
+    static let minimumAnalysisTimeout: Duration = .seconds(20)
+    static let analysisTimeoutPerAudioSecond = 1.0
 
     // Only the long dictation preset delivers final results in a one-shot analysis.
     private static var preset: DictationTranscriber.Preset { .longDictation }
@@ -37,15 +39,22 @@ struct AppleDictationEngine: TranscriptionEngine {
         guard Self.isInstalled(locale, in: await Self.installedLocales()) else {
             throw TranscriptionError.languageNotInstalled
         }
-        guard let buffer = Self.makeBuffer(pcm: request.audio.pcm, sampleRate: request.audio.sampleRate) else {
-            throw TranscriptionError.emptyTranscription
-        }
+        let audio = request.audio
+        let limit = Self.analysisTimeout(pcmByteCount: audio.pcm.count, sampleRate: audio.sampleRate)
 
         let text: String
         do {
-            text = try await Self.analyze(buffer, locale: locale)
+            // The buffer is not Sendable, so it is built inside the operation instead of crossing into it.
+            text = try await withTimeout(limit) {
+                guard let buffer = Self.makeBuffer(pcm: audio.pcm, sampleRate: audio.sampleRate) else {
+                    throw TranscriptionError.emptyTranscription
+                }
+                return try await Self.analyze(buffer, locale: locale)
+            }
         } catch {
             if Task.isCancelled || error is CancellationError { throw CancellationError() }
+            if error is TimeoutError { throw TranscriptionError.timedOut }
+            if error as? TranscriptionError == .emptyTranscription { throw TranscriptionError.emptyTranscription }
             throw TranscriptionError.onDeviceFailed
         }
         try Task.checkCancellation()
@@ -53,6 +62,12 @@ struct AppleDictationEngine: TranscriptionEngine {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TranscriptionError.emptyTranscription }
         return TranscriptionResult(text: trimmed, duration: Date().timeIntervalSince(started))
+    }
+
+    static func analysisTimeout(pcmByteCount: Int, sampleRate: Double) -> Duration {
+        guard sampleRate > .zero else { return minimumAnalysisTimeout }
+        let audioSeconds = Double(pcmByteCount / bytesPerSample) / sampleRate
+        return minimumAnalysisTimeout + .seconds(audioSeconds * analysisTimeoutPerAudioSecond)
     }
 
     static func makeBuffer(pcm: Data, sampleRate: Double) -> AVAudioPCMBuffer? {

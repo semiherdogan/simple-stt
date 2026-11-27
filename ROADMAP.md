@@ -10,6 +10,8 @@ SimpleSTT is in daily personal use. This file lists what is planned next and wha
 - Recording overlay: Notch, Top Center or Bottom Center.
 - Custom HTTP headers and the API key stored in the Keychain.
 - Copy Last Transcription, launch at login, `make install`.
+- A welcome window on first launch that explains and requests the two permissions.
+- A time limit on on-device analysis, so a stalled transcription fails instead of hanging.
 
 ## Next
 
@@ -36,14 +38,12 @@ Names and technical terms are sometimes misheard, mostly English terms inside Tu
 
 ## Later
 
-- Public release: README, license, privacy and provider documentation, Developer ID signing and notarization.
-- First-run onboarding for permissions and engine choice.
+- Developer ID signing and notarization. Releases are ad-hoc signed today, so macOS blocks the first launch and Accessibility has to be granted again after an update.
 - Provider presets and multiple provider profiles.
 - Turkish interface.
 - Shortcuts that include a non-modifier key. This needs an event tap that can consume the key, where today's listen-only monitors cannot.
 - Toggle recording mode (press to start, press again to stop).
 - Microphone selection. The system default input is used today.
-- A time limit for on-device analysis. Escape cancels a stuck one today.
 
 ## Decided against
 

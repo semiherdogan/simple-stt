@@ -26,6 +26,8 @@ targets:
       properties:
         CFBundleName: SimpleSTT
         CFBundleDisplayName: SimpleSTT
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
         NSMicrophoneUsageDescription: SimpleSTT records your voice only while you hold the dictation key, to transcribe it.
         NSSpeechRecognitionUsageDescription: SimpleSTT transcribes your dictation on this Mac when the on-device engine is selected.
@@ -33,6 +35,8 @@ targets:
       base:
         PRODUCT_NAME: SimpleSTT
         PRODUCT_BUNDLE_IDENTIFIER: net.semiherdogan.SimpleSTT
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: SimpleSTT/Support/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

@@ -17,6 +17,8 @@ final class AppEnvironment {
     let coordinator: DictationCoordinator
     private let hotkeyMonitor: HotkeyMonitor
     private let overlay: OverlayController?
+    private let onboardingModel: OnboardingModel
+    private let onboarding: OnboardingController?
 
     init() {
         let settings = SettingsStore()
@@ -45,6 +47,7 @@ final class AppEnvironment {
             hotkeyMonitor?.setKeyDownObservation(coordinator.isInFlight)
             overlay?.update(state)
         }
+        let onboardingModel = OnboardingModel(permissions: permissions, settings: settings)
 
         self.settings = settings
         self.keychain = keychain
@@ -54,18 +57,31 @@ final class AppEnvironment {
         self.coordinator = coordinator
         self.hotkeyMonitor = hotkeyMonitor
         self.overlay = overlay
+        self.onboardingModel = onboardingModel
+        self.onboarding = Self.isRunningTests ? nil : OnboardingController(model: onboardingModel)
     }
 
     func bootstrap() {
         guard !Self.isRunningTests else { return }
-        permissions.requestMicrophoneIfNeeded()
-        permissions.whenAccessibilityTrusted { [weak self] in
+        // The welcome window explains and triggers the permission requests, so launch does not prompt while it shows.
+        let showsOnboarding = onboardingModel.resolveLaunch()
+        if !showsOnboarding {
+            permissions.requestMicrophoneAccessIfNeeded()
+        }
+        permissions.whenAccessibilityTrusted(prompting: !showsOnboarding) { [weak self] in
             self?.hotkeyMonitor.start()
+        }
+        if showsOnboarding {
+            onboarding?.present()
         }
         Task { [settings] in
             let suggestion = await LanguageOption.suggested()
             settings.fillUnsetLanguages(with: suggestion)
         }
+    }
+
+    func presentOnboarding() {
+        onboarding?.present()
     }
 }
 

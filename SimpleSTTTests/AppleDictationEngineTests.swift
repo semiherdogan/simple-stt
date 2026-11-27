@@ -66,4 +66,32 @@ struct AppleDictationEngineTests {
     @Test func nothingIsInstalledInEmptyList() {
         #expect(!AppleDictationEngine.isInstalled(Locale(identifier: "en_US"), in: []))
     }
+
+    private static func pcmByteCount(seconds: Double) -> Int {
+        Int(seconds * sampleRate) * AppleDictationEngine.bytesPerSample
+    }
+
+    @Test func zeroLengthAudioGetsMinimumTimeout() {
+        let limit = AppleDictationEngine.analysisTimeout(pcmByteCount: 0, sampleRate: Self.sampleRate)
+        #expect(limit == AppleDictationEngine.minimumAnalysisTimeout)
+    }
+
+    @Test func zeroSampleRateGetsMinimumTimeout() {
+        let limit = AppleDictationEngine.analysisTimeout(
+            pcmByteCount: Self.pcmByteCount(seconds: 5.0),
+            sampleRate: 0
+        )
+        #expect(limit == AppleDictationEngine.minimumAnalysisTimeout)
+    }
+
+    @Test(arguments: [5.0, 600.0])
+    func timeoutGrowsWithAudioDuration(seconds: Double) {
+        let limit = AppleDictationEngine.analysisTimeout(
+            pcmByteCount: Self.pcmByteCount(seconds: seconds),
+            sampleRate: Self.sampleRate
+        )
+        let expected = AppleDictationEngine.minimumAnalysisTimeout
+            + .seconds(seconds * AppleDictationEngine.analysisTimeoutPerAudioSecond)
+        #expect(limit == expected)
+    }
 }

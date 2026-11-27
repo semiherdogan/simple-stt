@@ -37,6 +37,7 @@ protocol FrontmostApplicationProviding: AnyObject {
 @MainActor
 protocol MicrophoneAuthorizationProviding: AnyObject {
     var isMicrophoneAuthorized: Bool { get }
+    func requestMicrophoneAccessIfNeeded()
 }
 
 enum DictationError: LocalizedError {
@@ -158,6 +159,7 @@ final class DictationCoordinator {
         sessionLanguage = language
 
         guard microphone.isMicrophoneAuthorized else {
+            microphone.requestMicrophoneAccessIfNeeded()
             fail(with: DictationError.microphoneNotAuthorized)
             return
         }

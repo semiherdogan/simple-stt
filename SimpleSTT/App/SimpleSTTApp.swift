@@ -8,7 +8,11 @@ struct SimpleSTTApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuContent(coordinator: environment.coordinator, permissions: environment.permissions)
+            MenuContent(
+                coordinator: environment.coordinator,
+                permissions: environment.permissions,
+                showSetupGuide: { [environment] in environment.presentOnboarding() }
+            )
         } label: {
             Image(systemName: environment.coordinator.state.symbolName)
         }
@@ -28,6 +32,7 @@ struct SimpleSTTApp: App {
 private struct MenuContent: View {
     let coordinator: DictationCoordinator
     let permissions: Permissions
+    let showSetupGuide: () -> Void
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
@@ -42,6 +47,9 @@ private struct MenuContent: View {
             coordinator.copyLastTranscription()
         }
         .disabled(coordinator.lastTranscription == nil)
+        Button(OnboardingText.menuItem) {
+            showSetupGuide()
+        }
         Button("Settings...") {
             NSApp.activate()
             openSettings()

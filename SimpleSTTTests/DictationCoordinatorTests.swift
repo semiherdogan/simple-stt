@@ -118,9 +118,14 @@ private final class FakeFrontmostApplication: FrontmostApplicationProviding {
 @MainActor
 private final class FakeMicrophone: MicrophoneAuthorizationProviding {
     var isMicrophoneAuthorized: Bool
+    var requestAccessCount = 0
 
     init(authorized: Bool) {
         isMicrophoneAuthorized = authorized
+    }
+
+    func requestMicrophoneAccessIfNeeded() {
+        requestAccessCount += 1
     }
 }
 
@@ -473,6 +478,15 @@ struct DictationCoordinatorTests {
 
         #expect(coordinator.state == .failed(message: DictationError.microphoneNotAuthorized.localizedDescription))
         #expect(recorder.startCount == 0)
+        #expect(microphone.requestAccessCount == 1)
+    }
+
+    @Test func authorizedStartDoesNotRequestMicrophoneAccess() {
+        let (coordinator, _) = makeCoordinator()
+        coordinator.handle(Self.start)
+
+        #expect(coordinator.state == .recording)
+        #expect(microphone.requestAccessCount == 0)
     }
 
     @Test func startWhileProcessingIsIgnored() async {
