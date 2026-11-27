@@ -16,6 +16,8 @@ enum OnboardingText {
     static let permissionsMissing = "Dictation will not work until both permissions are granted."
     static let done = "Done"
     static let menuItem = "Setup Guide..."
+    static let settingsButtonTitle = "Open Setup Guide"
+    static let settingsButtonCaption = "Shows the permissions SimpleSTT needs and how to grant them."
 
     static func shortcut(_ name: String) -> String {
         "Hold \(name) to dictate. Change it in Settings."

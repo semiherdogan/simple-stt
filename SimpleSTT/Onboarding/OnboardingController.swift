@@ -22,6 +22,7 @@ final class OnboardingController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         refreshTask?.cancel()
         refreshTask = nil
+        model.refresh()
     }
 
     private func startRefreshing() {

@@ -52,7 +52,7 @@ Hold **Right Command**, speak, and release. The waveform icon in the menu bar an
 - Escape cancels a recording or a transcription in progress.
 - If you switch to another app before the text arrives, nothing is pasted there. The text stays on the clipboard, and **Copy Last Transcription** in the menu brings it back later.
 
-**Settings...** in the menu holds the engine, shortcuts, overlay position and launch at login. **Setup Guide...** opens the welcome window again.
+**Settings...** in the menu holds the engine, shortcuts, overlay position and launch at login, and a button that opens the welcome window again. While a permission is missing, the menu also shows **Setup Guide...**.
 
 ### Shortcuts
 

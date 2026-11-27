@@ -7,6 +7,12 @@ struct OverlayPlacement: Equatable, Sendable {
     let shapeTopInset: CGFloat
 }
 
+enum OverlayShapeStyle: Equatable, Sendable {
+    case active
+    case status(contentWidth: CGFloat)
+    case failure(contentWidth: CGFloat)
+}
+
 enum OverlayLayout {
     static let wingWidth: CGFloat = 120
     static let notchMessageRowHeight: CGFloat = 26
@@ -35,13 +41,21 @@ enum OverlayLayout {
         return capsulePlacement(edge: edge, screenFrame: screenFrame, visibleFrame: visibleFrame)
     }
 
-    static func shapeSize(in placement: OverlayPlacement, showsMessage: Bool) -> CGSize {
+    static func shapeSize(in placement: OverlayPlacement, style: OverlayShapeStyle) -> CGSize {
         if let notch = placement.notchSize {
-            let extra = showsMessage ? notchMessageRowHeight : .zero
-            return CGSize(width: placement.panelFrame.width, height: notch.height + extra)
+            switch style {
+            case .active:
+                return CGSize(width: placement.panelFrame.width, height: notch.height)
+            case .status(let contentWidth), .failure(let contentWidth):
+                let width = min(max(notch.width, contentWidth), placement.panelFrame.width)
+                return CGSize(width: width, height: notch.height + notchMessageRowHeight)
+            }
         }
         let maxWidth = placement.panelFrame.width - 2 * capsuleShadowInset
-        let width = showsMessage ? maxWidth : min(capsuleCompactWidth, maxWidth)
+        let width = switch style {
+        case .failure: maxWidth
+        case .active, .status: min(capsuleCompactWidth, maxWidth)
+        }
         return CGSize(width: width, height: capsuleSize.height)
     }
 

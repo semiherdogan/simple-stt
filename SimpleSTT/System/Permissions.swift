@@ -1,10 +1,8 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
-import Observation
 
 @MainActor
-@Observable
 final class Permissions: MicrophoneAuthorizationProviding, OnboardingPermissionProviding {
     // kAXTrustedCheckOptionPrompt is a mutable global that Swift 6 rejects as not concurrency safe.
     static let accessibilityPromptOptionKey = "AXTrustedCheckOptionPrompt"
@@ -12,8 +10,7 @@ final class Permissions: MicrophoneAuthorizationProviding, OnboardingPermissionP
     static let accessibilitySettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
     static let microphoneSettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
 
-    private(set) var isAccessibilityTrusted = false
-    @ObservationIgnored private var trustTask: Task<Void, Never>?
+    private var trustTask: Task<Void, Never>?
 
     var isMicrophoneAuthorized: Bool {
         AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
@@ -53,25 +50,20 @@ final class Permissions: MicrophoneAuthorizationProviding, OnboardingPermissionP
     }
 
     func whenAccessibilityTrusted(prompting: Bool = true, _ onTrusted: @escaping @MainActor () -> Void) {
-        isAccessibilityTrusted = AXIsProcessTrusted()
-        guard !isAccessibilityTrusted else {
+        if AXIsProcessTrusted() {
             onTrusted()
             return
         }
-        if prompting {
-            isAccessibilityTrusted = promptForAccessibilityTrust()
-            guard !isAccessibilityTrusted else {
-                onTrusted()
-                return
-            }
+        if prompting, promptForAccessibilityTrust() {
+            onTrusted()
+            return
         }
 
         trustTask?.cancel()
-        trustTask = Task { [weak self] in
+        trustTask = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.trustCheckInterval)
                 guard AXIsProcessTrusted() else { continue }
-                self?.isAccessibilityTrusted = true
                 onTrusted()
                 return
             }

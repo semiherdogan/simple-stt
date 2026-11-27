@@ -3,8 +3,9 @@ import Synchronization
 
 enum AudioLevelMath {
     static let windowSampleCount = 320
-    static let floorDecibels: Float = -50
-    static let ceilingDecibels: Float = -10
+    // Calibrated to a built-in microphone at normal speaking distance.
+    static let floorDecibels: Float = -60
+    static let ceilingDecibels: Float = -35
     static let decibelsPerDecade: Float = 20
     static let int16FullScale: Double = 32_768
     static let silentRMS: Float = 0

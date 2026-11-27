@@ -10,7 +10,7 @@ struct SimpleSTTApp: App {
         MenuBarExtra {
             MenuContent(
                 coordinator: environment.coordinator,
-                permissions: environment.permissions,
+                onboardingModel: environment.onboardingModel,
                 showSetupGuide: { [environment] in environment.presentOnboarding() }
             )
         } label: {
@@ -23,7 +23,8 @@ struct SimpleSTTApp: App {
                 settings: environment.settings,
                 keychain: environment.keychain,
                 headerStore: environment.headerStore,
-                captureState: environment.captureState
+                captureState: environment.captureState,
+                showSetupGuide: { [environment] in environment.presentOnboarding() }
             )
         }
     }
@@ -31,24 +32,21 @@ struct SimpleSTTApp: App {
 
 private struct MenuContent: View {
     let coordinator: DictationCoordinator
-    let permissions: Permissions
+    let onboardingModel: OnboardingModel
     let showSetupGuide: () -> Void
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Text(coordinator.state.statusText)
         Divider()
-        if !permissions.isAccessibilityTrusted {
-            Button("Grant Accessibility Access...") {
-                permissions.openAccessibilitySettings()
-            }
-        }
         Button("Copy Last Transcription") {
             coordinator.copyLastTranscription()
         }
         .disabled(coordinator.lastTranscription == nil)
-        Button(OnboardingText.menuItem) {
-            showSetupGuide()
+        if onboardingModel.isPermissionMissing {
+            Button(OnboardingText.menuItem) {
+                showSetupGuide()
+            }
         }
         Button("Settings...") {
             NSApp.activate()

@@ -55,4 +55,15 @@ struct RecordingStateTests {
     func startWhileBusyIsInvalid(state: RecordingState) {
         #expect(state.next(on: .startRecording) == nil)
     }
+
+    @Test func overlayTextLabels() {
+        #expect(RecordingState.idle.overlayText == nil)
+        #expect(RecordingState.recording.overlayText == nil)
+        #expect(RecordingState.processing.overlayText == "Transcribing")
+        #expect(RecordingState.inserting.overlayText == "Transcribing")
+        #expect(RecordingState.completed(.inserted).overlayText == "Done")
+        #expect(RecordingState.completed(.copiedToClipboard).overlayText == "Copied")
+        #expect(RecordingState.cancelled.overlayText == "Cancelled")
+        #expect(RecordingState.failed(message: "Some error").overlayText == nil)
+    }
 }

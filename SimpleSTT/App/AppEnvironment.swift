@@ -17,8 +17,9 @@ final class AppEnvironment {
     let coordinator: DictationCoordinator
     private let hotkeyMonitor: HotkeyMonitor
     private let overlay: OverlayController?
-    private let onboardingModel: OnboardingModel
+    let onboardingModel: OnboardingModel
     private let onboarding: OnboardingController?
+    private var menuObserver: (any NSObjectProtocol)?
 
     init() {
         let settings = SettingsStore()
@@ -42,12 +43,13 @@ final class AppEnvironment {
         let overlay = Self.isRunningTests
             ? nil
             : OverlayController(levelMeter: levelMeter, position: { settings.overlayPosition })
-        coordinator.onStateChange = { [weak coordinator, weak hotkeyMonitor] state in
+        let onboardingModel = OnboardingModel(permissions: permissions, settings: settings)
+        coordinator.onStateChange = { [weak coordinator, weak hotkeyMonitor, weak onboardingModel] state in
             guard let coordinator else { return }
             hotkeyMonitor?.setKeyDownObservation(coordinator.isInFlight)
             overlay?.update(state)
+            onboardingModel?.refresh()
         }
-        let onboardingModel = OnboardingModel(permissions: permissions, settings: settings)
 
         self.settings = settings
         self.keychain = keychain
@@ -70,9 +72,21 @@ final class AppEnvironment {
         }
         permissions.whenAccessibilityTrusted(prompting: !showsOnboarding) { [weak self] in
             self?.hotkeyMonitor.start()
+            self?.onboardingModel.refresh()
         }
         if showsOnboarding {
             onboarding?.present()
+        }
+        if menuObserver == nil {
+            menuObserver = NotificationCenter.default.addObserver(
+                forName: NSMenu.didBeginTrackingNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.onboardingModel.refresh()
+                }
+            }
         }
         Task { [settings] in
             let suggestion = await LanguageOption.suggested()

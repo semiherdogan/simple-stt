@@ -10,6 +10,7 @@ struct OverlayLayoutTests {
     private static let plainScreen = CGRect(x: 0, y: 0, width: 1_920, height: 1_080)
     private static let secondaryOrigin = CGPoint(x: 1_512, y: -200)
     private static let narrowWidth: CGFloat = 200
+    private static let contentWidthDelta: CGFloat = 40
 
     private static func visible(of screen: CGRect) -> CGRect {
         CGRect(x: screen.minX, y: screen.minY, width: screen.width, height: screen.height - menuBarHeight)
@@ -169,13 +170,43 @@ struct OverlayLayoutTests {
         #expect(screen.contains(placement.panelFrame))
     }
 
-    @Test func shapeGrowsDownwardForMessageOnNotch() {
+    @Test func activeNotchShapeKeepsWingsAndNotchHeight() throws {
         let placement = Self.notch(on: Self.notchScreen)
-        let compact = OverlayLayout.shapeSize(in: placement, showsMessage: false)
-        let expanded = OverlayLayout.shapeSize(in: placement, showsMessage: true)
+        let notch = try #require(placement.notchSize)
+        let size = OverlayLayout.shapeSize(in: placement, style: .active)
 
-        #expect(expanded.height == compact.height + OverlayLayout.notchMessageRowHeight)
-        #expect(expanded.width == compact.width)
+        #expect(size.width == placement.panelFrame.width)
+        #expect(size.height == notch.height)
+    }
+
+    @Test(arguments: [false, true])
+    func noWingNotchShapeWidthFollowsContentClampedBetweenNotchAndPanel(isFailure: Bool) {
+        let placement = Self.resolve(.notch, screen: Self.notchScreen, safeTop: 32, left: 663.5, right: 663.5)
+        let makeStyle: (CGFloat) -> OverlayShapeStyle = { width in
+            isFailure ? .failure(contentWidth: width) : .status(contentWidth: width)
+        }
+
+        let narrower = OverlayLayout.shapeSize(in: placement, style: makeStyle(120))
+        #expect(narrower == CGSize(width: 185, height: 58))
+
+        let between = OverlayLayout.shapeSize(in: placement, style: makeStyle(300))
+        #expect(between == CGSize(width: 300, height: 58))
+
+        let wider = OverlayLayout.shapeSize(in: placement, style: makeStyle(500))
+        #expect(wider == CGSize(width: 425, height: 58))
+    }
+
+    @Test func capsuleShapeExpandsOnlyForFailure() {
+        let placement = Self.resolve(.topCenter, screen: Self.plainScreen)
+        let active = OverlayLayout.shapeSize(in: placement, style: .active)
+        let status = OverlayLayout.shapeSize(in: placement, style: .status(contentWidth: placement.panelFrame.width))
+        let failure = OverlayLayout.shapeSize(in: placement, style: .failure(contentWidth: .zero))
+
+        #expect(active == status)
+        #expect(active.width == OverlayLayout.capsuleCompactWidth)
+        #expect(active == CGSize(width: 220, height: 44))
+        #expect(status == CGSize(width: 220, height: 44))
+        #expect(failure == CGSize(width: 340, height: 44))
     }
 
     @Test func shapeFitsInsidePanel() {
@@ -185,8 +216,15 @@ struct OverlayLayoutTests {
             Self.resolve(.bottomCenter, screen: Self.plainScreen)
         ]
         for placement in placements {
-            for showsMessage in [false, true] {
-                let size = OverlayLayout.shapeSize(in: placement, showsMessage: showsMessage)
+            let overflowWidth = placement.panelFrame.width + Self.contentWidthDelta
+            let styles: [OverlayShapeStyle] = [
+                .active,
+                .status(contentWidth: .zero),
+                .status(contentWidth: overflowWidth),
+                .failure(contentWidth: overflowWidth),
+            ]
+            for style in styles {
+                let size = OverlayLayout.shapeSize(in: placement, style: style)
                 #expect(size.width <= placement.panelFrame.width)
                 #expect(size.height <= placement.panelFrame.height)
             }

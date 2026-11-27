@@ -64,8 +64,8 @@ struct AudioLevelMeterTests {
     }
 
     @Test func knownRMSMapsLinearlyInDecibels() {
-        // -30 dB is the midpoint of the -50...-10 range.
-        let rms = Float(pow(10, Double(-30) / Double(AudioLevelMath.decibelsPerDecade)))
+        let midpointDecibels = Double(AudioLevelMath.floorDecibels + AudioLevelMath.ceilingDecibels) / 2
+        let rms = Float(pow(10, midpointDecibels / Double(AudioLevelMath.decibelsPerDecade)))
         #expect(abs(AudioLevelMath.normalizedLevel(rms: rms) - Self.halfLevel) < Self.accuracy)
     }
 

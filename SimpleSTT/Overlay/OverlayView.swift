@@ -36,6 +36,20 @@ private enum OverlayContentKind: Hashable {
         case .failed: self = .failed
         }
     }
+
+    var hasWings: Bool {
+        self == .recording || self == .processing
+    }
+}
+
+private struct OverlayRowContent: Hashable {
+    let kind: OverlayContentKind
+    let text: String
+}
+
+private struct RowMeasurement: Equatable {
+    let content: OverlayRowContent
+    let width: CGFloat
 }
 
 struct OverlayView: View {
@@ -43,6 +57,7 @@ struct OverlayView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasAppeared = false
+    @State private var rowMeasurement: RowMeasurement?
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -58,15 +73,33 @@ struct OverlayView: View {
 
     private var kind: OverlayContentKind { OverlayContentKind(model.state) }
 
+    private var rowContent: OverlayRowContent? {
+        noWingText.map { OverlayRowContent(kind: kind, text: $0) }
+    }
+
+    // A width measured for other content would give the shape the wrong width, so only a match is used.
+    private var measuredRowWidth: CGFloat {
+        guard let rowContent, rowMeasurement?.content == rowContent else { return .zero }
+        return rowMeasurement?.width ?? .zero
+    }
+
+    private var shapeStyle: OverlayShapeStyle {
+        switch kind {
+        case .recording, .processing: .active
+        case .completed, .cancelled: .status(contentWidth: measuredRowWidth)
+        case .failed: .failure(contentWidth: measuredRowWidth)
+        }
+    }
+
     private func shape(for placement: OverlayPlacement) -> some View {
-        let isFailed = kind == .failed
-        let size = OverlayLayout.shapeSize(in: placement, showsMessage: isFailed)
+        let size = OverlayLayout.shapeSize(in: placement, style: shapeStyle)
         return Group {
             if let notch = placement.notchSize {
-                notchContent(notch: notch, showsMessage: isFailed)
+                notchContent(notch: notch)
                     .frame(width: size.width, height: size.height, alignment: .top)
                     .clipShape(notchShape)
                     .background(Color.black, in: notchShape)
+                    .background { noWingMeasurement }
             } else {
                 topCenterContent
                     .frame(width: size.width, height: size.height)
@@ -96,27 +129,69 @@ struct OverlayView: View {
         )
     }
 
-    private func notchContent(notch: CGSize, showsMessage: Bool) -> some View {
-        VStack(spacing: .zero) {
-            HStack(spacing: .zero) {
-                indicator
-                    .frame(width: wingContentWidth, alignment: .trailing)
-                    .padding(.trailing, OverlayStyle.contentSpacing)
-                    .padding(.leading, OverlayStyle.horizontalPadding)
-                Color.clear.frame(width: notch.width)
-                wingText
-                    .frame(width: wingContentWidth, alignment: .leading)
-                    .padding(.leading, OverlayStyle.contentSpacing)
-                    .padding(.trailing, OverlayStyle.horizontalPadding)
-            }
-            .frame(height: notch.height)
-            if showsMessage {
-                messageText
-                    .frame(height: OverlayLayout.notchMessageRowHeight)
-                    .padding(.horizontal, OverlayStyle.horizontalPadding)
+    private func notchContent(notch: CGSize) -> some View {
+        Group {
+            if kind.hasWings {
+                HStack(spacing: .zero) {
+                    indicator
+                        .frame(width: wingContentWidth, alignment: .center)
+                        .padding(.trailing, OverlayStyle.contentSpacing)
+                        .padding(.leading, OverlayStyle.horizontalPadding)
+                    Color.clear.frame(width: notch.width)
+                    wingText
+                        .frame(width: wingContentWidth, alignment: .center)
+                        .padding(.leading, OverlayStyle.contentSpacing)
+                        .padding(.trailing, OverlayStyle.horizontalPadding)
+                }
+                .frame(height: notch.height)
+            } else {
+                VStack(spacing: .zero) {
+                    Color.clear.frame(height: notch.height)
+                    noWingRow
+                }
             }
         }
         .animation(.easeInOut(duration: OverlayStyle.transitionDuration), value: kind)
+    }
+
+    private var noWingText: String? {
+        switch kind {
+        case .failed: model.state.statusText
+        case .completed, .cancelled: model.state.overlayText
+        case .recording, .processing: nil
+        }
+    }
+
+    private var noWingRow: some View {
+        HStack(spacing: OverlayStyle.contentSpacing) {
+            indicator
+            if let text = noWingText {
+                overlayLabel(text)
+                    .lineLimit(OverlayStyle.messageLineLimit)
+                    .truncationMode(.middle)
+            }
+        }
+        .padding(.horizontal, OverlayStyle.horizontalPadding)
+        .frame(height: OverlayLayout.notchMessageRowHeight)
+        .transition(.opacity)
+    }
+
+    // Measures the natural single-line width so OverlayLayout can clamp it between notch and panel widths.
+    private var noWingMeasurement: some View {
+        Group {
+            if let rowContent {
+                noWingRow
+                    .fixedSize()
+                    .hidden()
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.width
+                    } action: { width in
+                        rowMeasurement = RowMeasurement(content: rowContent, width: width)
+                    }
+                    // Outermost, so a content change recreates the observer and it reports again even at an equal width.
+                    .id(rowContent)
+            }
+        }
     }
 
     private var wingContentWidth: CGFloat {
@@ -162,14 +237,12 @@ struct OverlayView: View {
             ElapsedTimeText()
                 .id(kind)
                 .transition(.opacity)
-        case .processing, .completed, .cancelled:
+        case .processing, .completed, .cancelled, .failed:
             if let text = model.state.overlayText {
                 overlayLabel(text)
                     .id(text)
                     .transition(.opacity)
             }
-        case .failed:
-            EmptyView()
         }
     }
 
@@ -200,7 +273,8 @@ private struct ElapsedTimeText: View {
         Text(timerInterval: start...Date.distantFuture, countsDown: false, showsHours: false)
             .font(.system(size: OverlayStyle.textSize, weight: .medium).monospacedDigit())
             .foregroundStyle(.white)
-            .frame(width: OverlayStyle.timeWidth, alignment: .leading)
+            .multilineTextAlignment(.center)
+            .frame(width: OverlayStyle.timeWidth, alignment: .center)
     }
 }
 

@@ -9,6 +9,7 @@ struct SettingsView: View {
     let keychain: KeychainStore
     let headerStore: CustomHeaderStore
     let captureState: ShortcutCaptureState
+    let showSetupGuide: () -> Void
 
     @State private var apiKey = ""
     // nil until the Keychain read succeeds, so a failed read never overwrites the stored key.
@@ -55,6 +56,12 @@ struct SettingsView: View {
                         Text(position.displayName).tag(position)
                     }
                 }
+                Button(OnboardingText.settingsButtonTitle) {
+                    showSetupGuide()
+                }
+                Text(OnboardingText.settingsButtonCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

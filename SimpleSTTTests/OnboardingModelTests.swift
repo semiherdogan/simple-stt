@@ -164,6 +164,40 @@ struct OnboardingModelTests {
         }
     }
 
+    @Test(arguments: [
+        (MicrophoneAuthorization.granted, true, false),
+        (.granted, false, true),
+        (.notDetermined, true, true),
+        (.denied, true, true),
+        (.denied, false, true),
+    ])
+    func isPermissionMissingReflectsBothPermissions(
+        microphone: MicrophoneAuthorization,
+        isAccessibilityTrusted: Bool,
+        expected: Bool
+    ) async {
+        await withFixture(microphone: microphone, isAccessibilityTrusted: isAccessibilityTrusted) { fixture in
+            #expect(fixture.model.isPermissionMissing == expected)
+        }
+    }
+
+    @Test func refreshDetectsRevokedPermission() async {
+        await withFixture(microphone: .granted, isAccessibilityTrusted: true) { fixture in
+            #expect(!fixture.model.isPermissionMissing)
+
+            fixture.permissions.isAccessibilityTrustedNow = false
+            fixture.model.refresh()
+            #expect(!fixture.model.isAccessibilityTrusted)
+            #expect(fixture.model.isPermissionMissing)
+
+            fixture.permissions.isAccessibilityTrustedNow = true
+            fixture.permissions.microphoneAuthorization = .denied
+            fixture.model.refresh()
+            #expect(fixture.model.microphone == .denied)
+            #expect(fixture.model.isPermissionMissing)
+        }
+    }
+
     @Test func shortcutLineUsesFirstShortcutWithKeys() async {
         await withFixture { fixture in
             fixture.settings.shortcuts = [ShortcutBinding(), ShortcutBinding(keys: [.rightOption])]
