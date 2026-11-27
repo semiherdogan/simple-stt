@@ -72,7 +72,7 @@ private actor FakeEngine: TranscriptionEngine {
 @MainActor
 private final class FakeEngineProvider: TranscriptionEngineProviding {
     var configurationError: (any Error)?
-    let engine: FakeEngine
+    var engine: FakeEngine
 
     init(engine: FakeEngine, configurationError: (any Error)? = nil) {
         self.engine = engine
@@ -92,10 +92,15 @@ private final class FakeEngineProvider: TranscriptionEngineProviding {
 @MainActor
 private final class FakeInserter: TextInserting {
     var calls: [(text: String, pasteAllowed: Bool)] = []
+    var copied: [String] = []
 
     func insert(_ text: String, pasteAllowed: Bool) throws -> RecordingOutcome {
         calls.append((text, pasteAllowed))
         return pasteAllowed ? .inserted : .copiedToClipboard
+    }
+
+    func copyToClipboard(_ text: String) throws {
+        copied.append(text)
     }
 }
 
@@ -194,6 +199,104 @@ struct DictationCoordinatorTests {
         #expect(request?.audio == FakeRecorder.audio)
         #expect(request?.filename == DictationCoordinator.audioFilename)
         #expect(request?.mimeType == DictationCoordinator.audioMimeType)
+    }
+
+    @Test func lastTranscriptionIsSetForInsertedOutcome() async {
+        let (coordinator, _) = makeCoordinator()
+        #expect(coordinator.lastTranscription == nil)
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { coordinator.state == .completed(.inserted) }
+
+        #expect(coordinator.lastTranscription == Self.transcript)
+    }
+
+    @Test func lastTranscriptionIsSetForCopiedOutcome() async {
+        let (coordinator, _) = makeCoordinator()
+        coordinator.handle(.start)
+        frontmost.frontmostProcessIdentifier = Self.otherApp
+        coordinator.handle(.finish)
+        await waitUntil { coordinator.state == .completed(.copiedToClipboard) }
+
+        #expect(coordinator.lastTranscription == Self.transcript)
+    }
+
+    @Test func lastTranscriptionSurvivesLaterFailure() async {
+        let (coordinator, provider) = makeCoordinator()
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { coordinator.state == .completed(.inserted) }
+
+        provider.configurationError = ConfigurationError.invalidEndpoint
+        coordinator.handle(.start)
+
+        #expect(coordinator.state == .failed(message: ConfigurationError.invalidEndpoint.localizedDescription))
+        #expect(coordinator.lastTranscription == Self.transcript)
+    }
+
+    @Test func lastTranscriptionIsReplacedBySecondSuccess() async {
+        let secondTranscript = "second text"
+        let (coordinator, provider) = makeCoordinator()
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { coordinator.state == .completed(.inserted) }
+
+        provider.engine = FakeEngine(.succeed(secondTranscript))
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { coordinator.state != .processing }
+
+        #expect(coordinator.state == .completed(.inserted))
+        #expect(coordinator.lastTranscription == secondTranscript)
+    }
+
+    @Test func lastTranscriptionSurvivesLaterEngineFailure() async {
+        let error = TranscriptionError.rateLimited
+        let (coordinator, provider) = makeCoordinator()
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { coordinator.state == .completed(.inserted) }
+
+        provider.engine = FakeEngine(.fail(error))
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { coordinator.state != .processing }
+
+        #expect(coordinator.state == .failed(message: error.localizedDescription))
+        #expect(coordinator.lastTranscription == Self.transcript)
+    }
+
+    @Test func lastTranscriptionSurvivesLaterCancel() async {
+        let (coordinator, _) = makeCoordinator()
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { coordinator.state == .completed(.inserted) }
+
+        coordinator.handle(.start)
+        coordinator.handle(.cancel)
+
+        #expect(coordinator.state == .cancelled)
+        #expect(coordinator.lastTranscription == Self.transcript)
+    }
+
+    @Test func copyLastTranscriptionPassesStoredTextToInserter() async {
+        let (coordinator, _) = makeCoordinator()
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { coordinator.state == .completed(.inserted) }
+
+        coordinator.copyLastTranscription()
+
+        #expect(inserter.copied == [Self.transcript])
+        #expect(coordinator.state == .completed(.inserted))
+    }
+
+    @Test func copyLastTranscriptionWithoutValueDoesNothing() {
+        let (coordinator, _) = makeCoordinator()
+        coordinator.copyLastTranscription()
+
+        #expect(inserter.copied.isEmpty)
+        #expect(coordinator.state == .idle)
     }
 
     @Test func frontmostAppChangeCopiesOnly() async {

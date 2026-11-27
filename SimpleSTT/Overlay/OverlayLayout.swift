@@ -10,10 +10,11 @@ struct OverlayPlacement: Equatable, Sendable {
 enum OverlayLayout {
     static let wingWidth: CGFloat = 120
     static let notchMessageRowHeight: CGFloat = 26
-    static let topCenterSize = CGSize(width: 340, height: 44)
-    static let topCenterCompactWidth: CGFloat = 220
-    static let topCenterTopMargin: CGFloat = 8
-    static let topCenterShadowInset: CGFloat = 16
+    static let capsuleSize = CGSize(width: 340, height: 44)
+    static let capsuleCompactWidth: CGFloat = 220
+    static let capsuleShadowInset: CGFloat = 16
+    static let topEdgeMargin: CGFloat = 8
+    static let bottomEdgeMargin: CGFloat = 16
 
     static func resolve(
         position: OverlayPosition,
@@ -30,7 +31,8 @@ enum OverlayLayout {
            screenFrame.width - left - right > .zero {
             return notchPlacement(screenFrame: screenFrame, notchHeight: safeAreaTop, leftWidth: left, rightWidth: right)
         }
-        return topCenterPlacement(screenFrame: screenFrame, visibleFrame: visibleFrame)
+        let edge: CapsuleEdge = position == .bottomCenter ? .bottom : .top
+        return capsulePlacement(edge: edge, screenFrame: screenFrame, visibleFrame: visibleFrame)
     }
 
     static func shapeSize(in placement: OverlayPlacement, showsMessage: Bool) -> CGSize {
@@ -38,9 +40,9 @@ enum OverlayLayout {
             let extra = showsMessage ? notchMessageRowHeight : .zero
             return CGSize(width: placement.panelFrame.width, height: notch.height + extra)
         }
-        let maxWidth = placement.panelFrame.width - 2 * topCenterShadowInset
-        let width = showsMessage ? maxWidth : min(topCenterCompactWidth, maxWidth)
-        return CGSize(width: width, height: topCenterSize.height)
+        let maxWidth = placement.panelFrame.width - 2 * capsuleShadowInset
+        let width = showsMessage ? maxWidth : min(capsuleCompactWidth, maxWidth)
+        return CGSize(width: width, height: capsuleSize.height)
     }
 
     private static func notchPlacement(screenFrame: CGRect, notchHeight: CGFloat, leftWidth: CGFloat, rightWidth: CGFloat) -> OverlayPlacement {
@@ -57,17 +59,30 @@ enum OverlayLayout {
         return OverlayPlacement(position: .notch, panelFrame: frame, notchSize: notch, shapeTopInset: .zero)
     }
 
-    private static func topCenterPlacement(screenFrame: CGRect, visibleFrame: CGRect) -> OverlayPlacement {
-        let width = min(topCenterSize.width + 2 * topCenterShadowInset, screenFrame.width)
-        let height = topCenterSize.height + 2 * topCenterShadowInset
-        let top = min(visibleFrame.maxY - topCenterTopMargin + topCenterShadowInset, screenFrame.maxY)
+    private enum CapsuleEdge {
+        case top
+        case bottom
+    }
+
+    private static func capsulePlacement(edge: CapsuleEdge, screenFrame: CGRect, visibleFrame: CGRect) -> OverlayPlacement {
+        let width = min(capsuleSize.width + 2 * capsuleShadowInset, screenFrame.width)
+        let desiredCapsuleMinY = switch edge {
+        case .top: visibleFrame.maxY - topEdgeMargin - capsuleSize.height
+        case .bottom: visibleFrame.minY + bottomEdgeMargin
+        }
+        // Keeps the capsule on screen when the screen is too small for the margin.
+        let capsuleMinY = max(min(desiredCapsuleMinY, screenFrame.maxY - capsuleSize.height), screenFrame.minY)
+        let capsuleMaxY = capsuleMinY + capsuleSize.height
+        let panelMinY = max(capsuleMinY - capsuleShadowInset, screenFrame.minY)
+        let panelMaxY = min(capsuleMaxY + capsuleShadowInset, screenFrame.maxY)
         let frame = CGRect(
             x: clampedOriginX(screenFrame.midX - width / 2, width: width, in: screenFrame),
-            y: max(top - height, screenFrame.minY),
+            y: panelMinY,
             width: width,
-            height: height
+            height: panelMaxY - panelMinY
         )
-        return OverlayPlacement(position: .topCenter, panelFrame: frame, notchSize: nil, shapeTopInset: topCenterShadowInset)
+        let position: OverlayPosition = edge == .top ? .topCenter : .bottomCenter
+        return OverlayPlacement(position: position, panelFrame: frame, notchSize: nil, shapeTopInset: panelMaxY - capsuleMaxY)
     }
 
     private static func clampedOriginX(_ x: CGFloat, width: CGFloat, in screenFrame: CGRect) -> CGFloat {

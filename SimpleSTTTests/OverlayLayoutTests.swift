@@ -28,6 +28,13 @@ struct OverlayLayoutTests {
         )
     }
 
+    private static func resolve(_ position: OverlayPosition, screen: CGRect, visible: CGRect) -> OverlayPlacement {
+        OverlayLayout.resolve(
+            position: position, screenFrame: screen, visibleFrame: visible,
+            safeAreaTop: .zero, auxiliaryLeftWidth: nil, auxiliaryRightWidth: nil
+        )
+    }
+
     private static func notch(on screen: CGRect, position: OverlayPosition = .notch) -> OverlayPlacement {
         resolve(position, screen: screen, safeTop: menuBarHeight, left: auxiliaryWidth, right: auxiliaryWidth)
     }
@@ -75,6 +82,58 @@ struct OverlayLayoutTests {
         #expect(placement.shapeTopInset == 16)
     }
 
+    @Test func topCenterWithHiddenMenuBarKeepsExactTopMargin() {
+        let screen = Self.plainScreen
+        let placement = Self.resolve(.topCenter, screen: screen, visible: screen)
+        let frame = placement.panelFrame
+
+        #expect(frame.maxY == 1_080)
+        #expect(placement.shapeTopInset == 8)
+        #expect(frame.maxY - placement.shapeTopInset == 1_072)
+        #expect(frame.maxY - placement.shapeTopInset - OverlayLayout.capsuleSize.height == 1_028)
+        #expect(frame.minY == 1_012)
+        #expect(frame.height == 68)
+    }
+
+    @Test func bottomCenterWithDockSitsAboveVisibleBottom() {
+        let screen = Self.plainScreen
+        let visible = CGRect(x: 0, y: 80, width: screen.width, height: screen.height - 80 - Self.menuBarHeight)
+        let placement = Self.resolve(.bottomCenter, screen: screen, visible: visible)
+        let frame = placement.panelFrame
+
+        #expect(placement.position == .bottomCenter)
+        // Capsule bottom is 16 above the visible bottom (96); the panel extends 16 below it.
+        #expect(frame.minY == 80)
+        #expect(frame.maxY == 156)
+        #expect(frame.width == 372)
+        #expect(frame.midX == 960)
+        #expect(placement.shapeTopInset == 16)
+        #expect(frame.maxY - placement.shapeTopInset - OverlayLayout.capsuleSize.height == 96)
+    }
+
+    @Test func bottomCenterWithoutDockKeepsExactBottomMargin() {
+        let screen = Self.plainScreen
+        let placement = Self.resolve(.bottomCenter, screen: screen, visible: screen)
+        let frame = placement.panelFrame
+
+        #expect(frame.minY == 0)
+        #expect(frame.maxY == 76)
+        #expect(placement.shapeTopInset == 16)
+        #expect(frame.maxY - placement.shapeTopInset - OverlayLayout.capsuleSize.height == 16)
+    }
+
+    @Test func bottomCenterOnSecondaryScreenWithNonZeroOrigin() {
+        let screen = CGRect(origin: Self.secondaryOrigin, size: Self.plainScreen.size)
+        let visible = CGRect(x: screen.minX, y: screen.minY + 80, width: screen.width, height: screen.height - 80)
+        let frame = Self.resolve(.bottomCenter, screen: screen, visible: visible).panelFrame
+
+        // Visible bottom is -120; capsule bottom -104; panel spans -120...-44.
+        #expect(frame.midX == 2_472)
+        #expect(frame.minY == -120)
+        #expect(frame.maxY == -44)
+        #expect(screen.contains(frame))
+    }
+
     @Test func notchCentersOnNotchWithUnequalAuxiliaryWidths() throws {
         let screen = CGRect(x: 100, y: 50, width: 1_000, height: 700)
         let placement = Self.resolve(.notch, screen: screen, safeTop: 30, left: 400, right: 450)
@@ -102,7 +161,7 @@ struct OverlayLayoutTests {
         #expect(abs(notch.midX - (Self.secondaryOrigin.x + Self.notchScreen.width / 2)) < Self.accuracy)
     }
 
-    @Test(arguments: [OverlayPosition.notch, .topCenter])
+    @Test(arguments: [OverlayPosition.notch, .topCenter, .bottomCenter])
     func narrowScreenKeepsFrameInside(position: OverlayPosition) {
         let screen = CGRect(x: Self.secondaryOrigin.x, y: Self.secondaryOrigin.y, width: Self.narrowWidth, height: Self.plainScreen.height)
         let placement = Self.resolve(position, screen: screen, safeTop: Self.menuBarHeight, left: Self.narrowWidth / 4, right: Self.narrowWidth / 4)
@@ -120,7 +179,11 @@ struct OverlayLayoutTests {
     }
 
     @Test func shapeFitsInsidePanel() {
-        let placements = [Self.notch(on: Self.notchScreen), Self.resolve(.topCenter, screen: Self.plainScreen)]
+        let placements = [
+            Self.notch(on: Self.notchScreen),
+            Self.resolve(.topCenter, screen: Self.plainScreen),
+            Self.resolve(.bottomCenter, screen: Self.plainScreen)
+        ]
         for placement in placements {
             for showsMessage in [false, true] {
                 let size = OverlayLayout.shapeSize(in: placement, showsMessage: showsMessage)

@@ -17,6 +17,7 @@ protocol TranscriptionEngineProviding: AnyObject {
 @MainActor
 protocol TextInserting: AnyObject {
     func insert(_ text: String, pasteAllowed: Bool) throws -> RecordingOutcome
+    func copyToClipboard(_ text: String) throws
 }
 
 @MainActor
@@ -69,6 +70,8 @@ final class DictationCoordinator {
             onStateChange?(state)
         }
     }
+
+    private(set) var lastTranscription: String?
 
     @ObservationIgnored var onStateChange: ((RecordingState) -> Void)?
 
@@ -132,6 +135,12 @@ final class DictationCoordinator {
         case .cancel: break
         case .escape: cancel()
         }
+    }
+
+    func copyLastTranscription() {
+        guard let lastTranscription else { return }
+        // No surface to report a failure on while idle.
+        try? inserter.copyToClipboard(lastTranscription)
     }
 
     private func startRecording() {
@@ -198,6 +207,7 @@ final class DictationCoordinator {
             fail(with: error)
         case .success(let transcription):
             guard apply(.transcriptionSucceeded) else { return }
+            lastTranscription = transcription.text
             let current = frontmostApplication.frontmostProcessIdentifier
             let pasteAllowed = current != nil && current == startProcessIdentifier
             do {

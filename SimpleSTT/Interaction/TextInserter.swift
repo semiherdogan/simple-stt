@@ -75,6 +75,12 @@ final class TextInserter: TextInserting {
         return .inserted
     }
 
+    func copyToClipboard(_ text: String) throws {
+        // The user chose this text, so no earlier restore may overwrite it.
+        _ = takePendingSnapshot()
+        try write(text, transient: false)
+    }
+
     private func write(_ text: String, transient: Bool) throws {
         pasteboard.clearContents()
         let item = NSPasteboardItem()

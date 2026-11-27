@@ -204,4 +204,31 @@ struct TextInserterTests {
 
         #expect(pasteboard.pasteboardItems?.isEmpty ?? true)
     }
+
+    @Test func copyToClipboardWritesPlainStringWithoutMarker() throws {
+        defer { pasteboard.releaseGlobally() }
+        seedMultiTypeClipboard()
+        let inserter = makeInserter()
+
+        try inserter.copyToClipboard(Self.transcript)
+
+        #expect(pasteboard.string(forType: .string) == Self.transcript)
+        #expect(pasteboard.types?.contains(TextInserter.transientType) == false)
+    }
+
+    @Test func copyToClipboardCancelsPendingRestore() async throws {
+        defer { pasteboard.releaseGlobally() }
+        seedMultiTypeClipboard()
+        let inserter = makeInserter()
+        _ = try inserter.insert(Self.transcript, pasteAllowed: true)
+        await waitUntilRestorePending()
+
+        try inserter.copyToClipboard(Self.secondTranscript)
+        sleeper.fire()
+        await settle()
+
+        #expect(pasteboard.string(forType: .string) == Self.secondTranscript)
+        #expect(pasteboard.string(forType: .html) == nil)
+        #expect(pasteboard.types?.contains(TextInserter.transientType) == false)
+    }
 }

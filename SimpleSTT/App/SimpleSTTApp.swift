@@ -33,6 +33,10 @@ private struct MenuContent: View {
                 permissions.openAccessibilitySettings()
             }
         }
+        Button("Copy Last Transcription") {
+            coordinator.copyLastTranscription()
+        }
+        .disabled(coordinator.lastTranscription == nil)
         Button("Settings...") {
             NSApp.activate()
             openSettings()
