@@ -1,0 +1,60 @@
+name: SimpleSTT
+options:
+  bundleIdPrefix: net.semiherdogan
+  deploymentTarget:
+    macOS: "26.0"
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: YES
+    ENABLE_HARDENED_RUNTIME: NO
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+targets:
+  SimpleSTT:
+    type: application
+    platform: macOS
+    sources:
+      - path: SimpleSTT
+        excludes:
+          - Support/Info.plist
+    info:
+      path: SimpleSTT/Support/Info.plist
+      properties:
+        CFBundleName: SimpleSTT
+        CFBundleDisplayName: SimpleSTT
+        LSUIElement: true
+        NSMicrophoneUsageDescription: SimpleSTT records your voice only while you hold the dictation key, to transcribe it.
+    settings:
+      base:
+        PRODUCT_NAME: SimpleSTT
+        PRODUCT_BUNDLE_IDENTIFIER: net.semiherdogan.SimpleSTT
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: SimpleSTT/Support/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: ""
+  SimpleSTTTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: SimpleSTTTests
+    dependencies:
+      - target: SimpleSTT
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.semiherdogan.SimpleSTTTests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/SimpleSTT.app/Contents/MacOS/SimpleSTT
+        BUNDLE_LOADER: $(TEST_HOST)
+schemes:
+  SimpleSTT:
+    build:
+      targets:
+        SimpleSTT: all
+        SimpleSTTTests: [test]
+    test:
+      targets:
+        - SimpleSTTTests

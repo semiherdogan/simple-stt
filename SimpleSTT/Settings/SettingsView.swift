@@ -1,0 +1,76 @@
+import SwiftUI
+
+struct SettingsView: View {
+    static let formWidth: CGFloat = 460
+
+    @Bindable var settings: SettingsStore
+    let keychain: KeychainStore
+
+    @State private var apiKey = ""
+    // nil until the Keychain read succeeds, so a failed read never overwrites the stored key.
+    @State private var storedAPIKey: String?
+    @State private var keychainError: String?
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Endpoint", text: $settings.endpoint, prompt: Text("https://api.example.com/v1"))
+                endpointStatus
+                TextField("Model", text: $settings.model)
+                SecureField("API Key", text: $apiKey)
+                    .onChange(of: apiKey, saveAPIKey)
+                if let keychainError {
+                    Text(keychainError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+            Section {
+                Picker("Push-to-talk key", selection: $settings.pushToTalkKey) {
+                    ForEach(PushToTalkKey.allCases, id: \.self) { key in
+                        Text(key.displayName).tag(key)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: Self.formWidth)
+        .onAppear(perform: loadAPIKey)
+    }
+
+    @ViewBuilder
+    private var endpointStatus: some View {
+        switch settings.resolvedEndpoint {
+        case .success(let url):
+            Text(url.absoluteString)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case .failure(let error):
+            Text(error.localizedDescription)
+                .font(.caption)
+                .foregroundStyle(.red)
+        }
+    }
+
+    private func loadAPIKey() {
+        do {
+            let value = try keychain.read() ?? ""
+            apiKey = value
+            storedAPIKey = value
+            keychainError = nil
+        } catch {
+            keychainError = error.localizedDescription
+        }
+    }
+
+    private func saveAPIKey() {
+        guard let storedAPIKey, storedAPIKey != apiKey else { return }
+        do {
+            try keychain.save(apiKey)
+            self.storedAPIKey = apiKey
+            keychainError = nil
+        } catch {
+            keychainError = error.localizedDescription
+        }
+    }
+}

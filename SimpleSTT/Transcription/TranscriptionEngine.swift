@@ -1,0 +1,53 @@
+import Foundation
+
+protocol TranscriptionEngine: Sendable {
+    func transcribe(_ request: TranscriptionRequest) async throws -> TranscriptionResult
+}
+
+struct TranscriptionRequest: Sendable, Equatable {
+    let audio: Data
+    let filename: String
+    let mimeType: String
+}
+
+struct TranscriptionResult: Sendable, Equatable {
+    let text: String
+    let duration: TimeInterval
+}
+
+enum TranscriptionError: Error, Equatable {
+    case authenticationFailed(status: Int)
+    case notFound
+    case rateLimited
+    case providerUnavailable(status: Int)
+    case unexpectedStatus(Int)
+    case invalidResponse
+    case emptyTranscription
+    case timedOut
+    case network(URLError.Code)
+}
+
+extension TranscriptionError: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .authenticationFailed:
+            "Authentication failed. Check your API key."
+        case .notFound:
+            "Transcription endpoint not found. Check the endpoint setting."
+        case .rateLimited:
+            "Too many requests. Try again shortly."
+        case .providerUnavailable:
+            "The transcription service is unavailable. Try again later."
+        case .unexpectedStatus:
+            "The transcription service returned an unexpected status."
+        case .invalidResponse:
+            "The transcription service returned an invalid response."
+        case .emptyTranscription:
+            "No speech was recognized."
+        case .timedOut:
+            "The transcription request timed out."
+        case .network:
+            "A network error occurred."
+        }
+    }
+}

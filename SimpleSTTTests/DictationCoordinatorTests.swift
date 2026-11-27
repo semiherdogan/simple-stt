@@ -1,0 +1,359 @@
+import Foundation
+import Testing
+@testable import SimpleSTT
+
+private final class FakeRecorder: AudioRecording {
+    static let audio = Data([1, 2, 3, 4])
+
+    var startCount = 0
+    var stopCount = 0
+    var cancelCount = 0
+
+    func start() throws {
+        startCount += 1
+    }
+
+    func stop() throws -> Data {
+        stopCount += 1
+        return Self.audio
+    }
+
+    func cancel() {
+        cancelCount += 1
+    }
+}
+
+private actor FakeEngine: TranscriptionEngine {
+    enum Behavior {
+        case succeed(String)
+        case fail(TranscriptionError)
+        // Ignores cancellation and returns only when released, to model a late response.
+        case gated(String)
+    }
+
+    private let behavior: Behavior
+    private(set) var requests: [TranscriptionRequest] = []
+    private var gate: CheckedContinuation<Void, Never>?
+    private var released = false
+
+    init(_ behavior: Behavior) {
+        self.behavior = behavior
+    }
+
+    var callCount: Int { requests.count }
+
+    func transcribe(_ request: TranscriptionRequest) async throws -> TranscriptionResult {
+        requests.append(request)
+        switch behavior {
+        case .succeed(let text):
+            return TranscriptionResult(text: text, duration: 0)
+        case .fail(let error):
+            throw error
+        case .gated(let text):
+            if !released {
+                await withCheckedContinuation { gate = $0 }
+            }
+            return TranscriptionResult(text: text, duration: 0)
+        }
+    }
+
+    func release() {
+        released = true
+        gate?.resume()
+        gate = nil
+    }
+}
+
+@MainActor
+private final class FakeEngineProvider: TranscriptionEngineProviding {
+    var configurationError: (any Error)?
+    let engine: FakeEngine
+
+    init(engine: FakeEngine, configurationError: (any Error)? = nil) {
+        self.engine = engine
+        self.configurationError = configurationError
+    }
+
+    func validateConfiguration() throws {
+        if let configurationError { throw configurationError }
+    }
+
+    func makeEngine() throws -> any TranscriptionEngine {
+        try validateConfiguration()
+        return engine
+    }
+}
+
+@MainActor
+private final class FakeInserter: TextInserting {
+    var calls: [(text: String, pasteAllowed: Bool)] = []
+
+    func insert(_ text: String, pasteAllowed: Bool) throws -> RecordingOutcome {
+        calls.append((text, pasteAllowed))
+        return pasteAllowed ? .inserted : .copiedToClipboard
+    }
+}
+
+@MainActor
+private final class FakeFrontmostApplication: FrontmostApplicationProviding {
+    var frontmostProcessIdentifier: pid_t?
+
+    init(_ pid: pid_t?) {
+        frontmostProcessIdentifier = pid
+    }
+}
+
+@MainActor
+private final class FakeMicrophone: MicrophoneAuthorizationProviding {
+    var isMicrophoneAuthorized: Bool
+
+    init(authorized: Bool) {
+        isMicrophoneAuthorized = authorized
+    }
+}
+
+@MainActor
+private final class ManualSleeper {
+    private var waiters: [(duration: Duration, continuation: CheckedContinuation<Void, Never>)] = []
+
+    func sleep(for duration: Duration) async {
+        await withCheckedContinuation { waiters.append((duration, $0)) }
+    }
+
+    func pendingCount(for duration: Duration) -> Int {
+        waiters.filter { $0.duration == duration }.count
+    }
+
+    func fire(_ duration: Duration) {
+        let matching = waiters.filter { $0.duration == duration }
+        waiters.removeAll { $0.duration == duration }
+        matching.forEach { $0.continuation.resume() }
+    }
+}
+
+@MainActor
+struct DictationCoordinatorTests {
+    private static let transcript = "hello world"
+    private static let startApp: pid_t = 100
+    private static let otherApp: pid_t = 200
+    private static let maxYields = 1_000
+    private static let waitTimeout: Duration = .seconds(5)
+
+    private let recorder = FakeRecorder()
+    private let inserter = FakeInserter()
+    private let frontmost = FakeFrontmostApplication(startApp)
+    private let microphone = FakeMicrophone(authorized: true)
+    private let sleeper = ManualSleeper()
+
+    private func makeCoordinator(
+        engine: FakeEngine = FakeEngine(.succeed(transcript)),
+        configurationError: (any Error)? = nil
+    ) -> (DictationCoordinator, FakeEngineProvider) {
+        let provider = FakeEngineProvider(engine: engine, configurationError: configurationError)
+        let sleeper = sleeper
+        let coordinator = DictationCoordinator(
+            recorder: recorder,
+            engineProvider: provider,
+            inserter: inserter,
+            frontmostApplication: frontmost,
+            microphone: microphone,
+            sleep: { duration in await sleeper.sleep(for: duration) }
+        )
+        return (coordinator, provider)
+    }
+
+    private func waitUntil(_ condition: () async -> Bool) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: Self.waitTimeout)
+        while clock.now < deadline {
+            if await condition() { return }
+            await Task.yield()
+        }
+        Issue.record("Condition not met in time")
+    }
+
+    @Test func happyPathPastesIntoSameApp() async {
+        let (coordinator, provider) = makeCoordinator()
+        coordinator.handle(.start)
+        #expect(coordinator.state == .recording)
+        #expect(recorder.startCount == 1)
+
+        coordinator.handle(.finish)
+        await waitUntil { coordinator.state == .completed(.inserted) }
+
+        #expect(recorder.stopCount == 1)
+        #expect(inserter.calls.count == 1)
+        #expect(inserter.calls.first?.text == Self.transcript)
+        #expect(inserter.calls.first?.pasteAllowed == true)
+        let request = await provider.engine.requests.first
+        #expect(request?.audio == FakeRecorder.audio)
+        #expect(request?.filename == DictationCoordinator.audioFilename)
+        #expect(request?.mimeType == DictationCoordinator.audioMimeType)
+    }
+
+    @Test func frontmostAppChangeCopiesOnly() async {
+        let (coordinator, _) = makeCoordinator()
+        coordinator.handle(.start)
+        frontmost.frontmostProcessIdentifier = Self.otherApp
+        coordinator.handle(.finish)
+        await waitUntil { coordinator.state == .completed(.copiedToClipboard) }
+
+        #expect(inserter.calls.first?.pasteAllowed == false)
+    }
+
+    @Test func cancelWhileRecordingNeverCallsEngine() async {
+        let engine = FakeEngine(.succeed(Self.transcript))
+        let (coordinator, _) = makeCoordinator(engine: engine)
+        coordinator.handle(.start)
+        coordinator.handle(.cancel)
+
+        #expect(coordinator.state == .cancelled)
+        #expect(recorder.cancelCount == 1)
+        #expect(recorder.stopCount == 0)
+        #expect(await engine.callCount == 0)
+    }
+
+    @Test func cancelWhileProcessingKeepsTranscription() async {
+        let engine = FakeEngine(.gated(Self.transcript))
+        let (coordinator, _) = makeCoordinator(engine: engine)
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { await engine.callCount == 1 }
+
+        coordinator.handle(.cancel)
+        #expect(coordinator.state == .processing)
+
+        await engine.release()
+        await waitUntil { coordinator.state == .completed(.inserted) }
+        #expect(inserter.calls.count == 1)
+        #expect(inserter.calls.first?.text == Self.transcript)
+    }
+
+    @Test func escapeWhileProcessingDiscardsLateResult() async {
+        let engine = FakeEngine(.gated(Self.transcript))
+        let (coordinator, _) = makeCoordinator(engine: engine)
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { await engine.callCount == 1 }
+
+        coordinator.handle(.escape)
+        #expect(coordinator.state == .cancelled)
+
+        await engine.release()
+        for _ in 0..<Self.maxYields { await Task.yield() }
+
+        #expect(inserter.calls.isEmpty)
+        #expect(coordinator.state == .cancelled)
+    }
+
+    @Test func escapeWhileHoldingDuringProcessingCancels() async {
+        let engine = FakeEngine(.gated(Self.transcript))
+        let (coordinator, _) = makeCoordinator(engine: engine)
+        var gesture = PushToTalkGesture()
+        let origin: TimeInterval = 0
+
+        let inputs: [PushToTalkGesture.Input] = [
+            .triggerPressed(at: origin),
+            .triggerReleased(at: origin + PushToTalkGesture.minimumHold)
+        ]
+        for input in inputs {
+            if let action = gesture.handle(input) { coordinator.handle(action) }
+        }
+        await waitUntil { await engine.callCount == 1 }
+        #expect(coordinator.state == .processing)
+
+        if let action = gesture.handle(.triggerPressed(at: origin + 1)) { coordinator.handle(action) }
+        #expect(coordinator.state == .processing)
+
+        if let action = gesture.handle(.otherKeyPressed(isEscape: true)) { coordinator.handle(action) }
+        #expect(coordinator.state == .cancelled)
+
+        await engine.release()
+        for _ in 0..<Self.maxYields { await Task.yield() }
+
+        #expect(inserter.calls.isEmpty)
+        #expect(coordinator.state == .cancelled)
+    }
+
+    @Test func engineErrorFailsWithDescription() async {
+        let error = TranscriptionError.rateLimited
+        let (coordinator, _) = makeCoordinator(engine: FakeEngine(.fail(error)))
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { coordinator.state != .processing }
+
+        #expect(coordinator.state == .failed(message: error.localizedDescription))
+        #expect(inserter.calls.isEmpty)
+    }
+
+    @Test func invalidConfigurationFailsWithoutRecording() {
+        let error = ConfigurationError.invalidEndpoint
+        let (coordinator, _) = makeCoordinator(configurationError: error)
+        coordinator.handle(.start)
+
+        #expect(coordinator.state == .failed(message: error.localizedDescription))
+        #expect(recorder.startCount == 0)
+    }
+
+    @Test func missingMicrophoneAuthorizationFailsWithoutRecording() {
+        microphone.isMicrophoneAuthorized = false
+        let (coordinator, _) = makeCoordinator()
+        coordinator.handle(.start)
+
+        #expect(coordinator.state == .failed(message: DictationError.microphoneNotAuthorized.localizedDescription))
+        #expect(recorder.startCount == 0)
+    }
+
+    @Test func startWhileProcessingIsIgnored() async {
+        let engine = FakeEngine(.gated(Self.transcript))
+        let (coordinator, _) = makeCoordinator(engine: engine)
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        coordinator.handle(.start)
+
+        #expect(coordinator.state == .processing)
+        #expect(recorder.startCount == 1)
+        await engine.release()
+        await waitUntil { coordinator.state == .completed(.inserted) }
+    }
+
+    @Test func newStartDuringCompletedSurvivesPendingReset() async {
+        let resetDelay = DictationCoordinator.Delays.completedReset
+        let (coordinator, _) = makeCoordinator()
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { coordinator.state == .completed(.inserted) }
+        await waitUntil { sleeper.pendingCount(for: resetDelay) == 1 }
+
+        coordinator.handle(.start)
+        #expect(coordinator.state == .recording)
+
+        sleeper.fire(resetDelay)
+        for _ in 0..<Self.maxYields { await Task.yield() }
+
+        #expect(coordinator.state == .recording)
+        #expect(recorder.startCount == 2)
+    }
+
+    @Test func completedResetsToIdleAfterDelay() async {
+        let resetDelay = DictationCoordinator.Delays.completedReset
+        let (coordinator, _) = makeCoordinator()
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { sleeper.pendingCount(for: resetDelay) == 1 }
+
+        sleeper.fire(resetDelay)
+        await waitUntil { coordinator.state == .idle }
+    }
+
+    @Test func safetyCapFinishesRecording() async {
+        let capDelay = DictationCoordinator.Delays.maximumRecording
+        let (coordinator, _) = makeCoordinator()
+        coordinator.handle(.start)
+        await waitUntil { sleeper.pendingCount(for: capDelay) == 1 }
+
+        sleeper.fire(capDelay)
+        await waitUntil { coordinator.state == .completed(.inserted) }
+        #expect(recorder.stopCount == 1)
+    }
+}

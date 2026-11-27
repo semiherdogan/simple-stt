@@ -1,0 +1,75 @@
+import Foundation
+import Observation
+
+enum ConfigurationError: LocalizedError {
+    case invalidEndpoint
+    case missingModel
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidEndpoint:
+            "The endpoint is missing or invalid. Open Settings to configure it."
+        case .missingModel:
+            "No model is set. Open Settings to configure it."
+        }
+    }
+}
+
+extension EndpointError: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL:
+            "Enter a valid https URL."
+        case .insecureScheme:
+            "Plain http is only allowed for localhost."
+        }
+    }
+}
+
+@MainActor
+@Observable
+final class SettingsStore {
+    enum DefaultsKey {
+        static let endpoint = "settings.endpoint"
+        static let model = "settings.model"
+        static let pushToTalkKey = "settings.pushToTalkKey"
+    }
+
+    static let defaultPushToTalkKey = PushToTalkKey.rightCommand
+
+    @ObservationIgnored private let defaults: UserDefaults
+
+    var endpoint: String {
+        didSet { defaults.set(endpoint, forKey: DefaultsKey.endpoint) }
+    }
+
+    var model: String {
+        didSet { defaults.set(model, forKey: DefaultsKey.model) }
+    }
+
+    var pushToTalkKey: PushToTalkKey {
+        didSet { defaults.set(pushToTalkKey.rawValue, forKey: DefaultsKey.pushToTalkKey) }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        endpoint = defaults.string(forKey: DefaultsKey.endpoint) ?? ""
+        model = defaults.string(forKey: DefaultsKey.model) ?? ""
+        pushToTalkKey = defaults.string(forKey: DefaultsKey.pushToTalkKey).flatMap(PushToTalkKey.init(rawValue:))
+            ?? Self.defaultPushToTalkKey
+    }
+
+    var resolvedEndpoint: Result<URL, EndpointError> {
+        Result { try EndpointResolver.resolve(endpoint) }.mapError { $0 as? EndpointError ?? .invalidURL }
+    }
+
+    var trimmedModel: String {
+        model.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func validatedEndpointAndModel() throws -> (endpoint: URL, model: String) {
+        guard case .success(let url) = resolvedEndpoint else { throw ConfigurationError.invalidEndpoint }
+        guard !trimmedModel.isEmpty else { throw ConfigurationError.missingModel }
+        return (url, trimmedModel)
+    }
+}

@@ -1,0 +1,81 @@
+import AppKit
+import Foundation
+
+@MainActor
+final class AppEnvironment {
+    static let testConfigurationEnvironmentKey = "XCTestConfigurationFilePath"
+
+    static var isRunningTests: Bool {
+        ProcessInfo.processInfo.environment[testConfigurationEnvironmentKey] != nil
+    }
+
+    let settings: SettingsStore
+    let keychain: KeychainStore
+    let permissions: Permissions
+    let coordinator: DictationCoordinator
+    private let hotkeyMonitor: HotkeyMonitor
+
+    init() {
+        let settings = SettingsStore()
+        let keychain = KeychainStore()
+        let permissions = Permissions()
+        let coordinator = DictationCoordinator(
+            recorder: AudioRecorder(),
+            engineProvider: LiveTranscriptionEngineProvider(settings: settings, keychain: keychain),
+            inserter: TextInserter(),
+            frontmostApplication: WorkspaceFrontmostApplication(),
+            microphone: permissions
+        )
+        let hotkeyMonitor = HotkeyMonitor(
+            trigger: { settings.pushToTalkKey },
+            onAction: { [weak coordinator] action in coordinator?.handle(action) }
+        )
+        coordinator.onStateChange = { [weak coordinator, weak hotkeyMonitor] _ in
+            guard let coordinator else { return }
+            hotkeyMonitor?.setKeyDownObservation(coordinator.isInFlight)
+        }
+
+        self.settings = settings
+        self.keychain = keychain
+        self.permissions = permissions
+        self.coordinator = coordinator
+        self.hotkeyMonitor = hotkeyMonitor
+    }
+
+    func bootstrap() {
+        guard !Self.isRunningTests else { return }
+        permissions.requestMicrophoneIfNeeded()
+        permissions.whenAccessibilityTrusted { [weak self] in
+            self?.hotkeyMonitor.start()
+        }
+    }
+}
+
+@MainActor
+final class LiveTranscriptionEngineProvider: TranscriptionEngineProviding {
+    private let settings: SettingsStore
+    private let keychain: KeychainStore
+    private let session = OpenAICompatibleEngine.makeDefaultSession()
+
+    init(settings: SettingsStore, keychain: KeychainStore) {
+        self.settings = settings
+        self.keychain = keychain
+    }
+
+    func validateConfiguration() throws {
+        _ = try settings.validatedEndpointAndModel()
+    }
+
+    func makeEngine() throws -> any TranscriptionEngine {
+        let (endpoint, model) = try settings.validatedEndpointAndModel()
+        let configuration = OpenAICompatibleEngine.Configuration(endpoint: endpoint, model: model, apiKey: try keychain.read())
+        return OpenAICompatibleEngine(configuration: configuration, session: session)
+    }
+}
+
+@MainActor
+final class WorkspaceFrontmostApplication: FrontmostApplicationProviding {
+    var frontmostProcessIdentifier: pid_t? {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier
+    }
+}
