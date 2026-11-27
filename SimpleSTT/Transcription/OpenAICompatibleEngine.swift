@@ -6,7 +6,6 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
         let model: String
         let apiKey: String?
         var headers: [HTTPHeaderField] = []
-        var prompt: String?
     }
 
     // A redirected POST turns into a GET and would forward credentials to another host, so 3xx is delivered as is.
@@ -50,7 +49,6 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
     private enum Field {
         static let file = "file"
         static let model = "model"
-        static let prompt = "prompt"
     }
 
     private struct ResponseBody: Decodable {
@@ -94,7 +92,7 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
         guard let http = response as? HTTPURLResponse else {
             throw TranscriptionError.invalidResponse
         }
-        try Self.validate(status: http.statusCode, promptSent: promptToSend != nil)
+        try Self.validate(status: http.statusCode)
 
         guard let body = try? JSONDecoder().decode(ResponseBody.self, from: data) else {
             throw TranscriptionError.invalidResponse
@@ -107,9 +105,6 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
     private func makeURLRequest(for request: TranscriptionRequest) -> URLRequest {
         var form = MultipartFormData()
         form.addField(name: Field.model, value: configuration.model)
-        if let prompt = promptToSend {
-            form.addField(name: Field.prompt, value: prompt)
-        }
         let wav = WAVEncoder.encode(pcm: request.audio.pcm, sampleRate: UInt32(request.audio.sampleRate))
         form.setFile(name: Field.file, filename: Self.audioFilename, mimeType: Self.audioMimeType, data: wav)
 
@@ -126,19 +121,14 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
         return urlRequest
     }
 
-    private var promptToSend: String? {
-        guard let prompt = configuration.prompt, !prompt.isEmpty else { return nil }
-        return prompt
-    }
-
-    private static func validate(status: Int, promptSent: Bool) throws {
+    private static func validate(status: Int) throws {
         switch status {
         case Status.successRange:
             return
         case Status.redirectRange:
             throw TranscriptionError.redirected
         case Status.badRequest, Status.unprocessableContent:
-            throw TranscriptionError.requestRejected(promptSent: promptSent)
+            throw TranscriptionError.requestRejected
         case Status.unauthorized, Status.forbidden:
             throw TranscriptionError.authenticationFailed(status: status)
         case Status.notFound:

@@ -73,6 +73,7 @@ private actor FakeEngine: TranscriptionEngine {
 private final class FakeEngineProvider: TranscriptionEngineProviding {
     var configurationError: (any Error)?
     var engine: FakeEngine
+    private(set) var requestedLanguages: [String?] = []
 
     init(engine: FakeEngine, configurationError: (any Error)? = nil) {
         self.engine = engine
@@ -83,7 +84,8 @@ private final class FakeEngineProvider: TranscriptionEngineProviding {
         if let configurationError { throw configurationError }
     }
 
-    func makeEngine() throws -> any TranscriptionEngine {
+    func makeEngine(language: String?) throws -> any TranscriptionEngine {
+        requestedLanguages.append(language)
         try validateConfiguration()
         return engine
     }
@@ -148,6 +150,9 @@ struct DictationCoordinatorTests {
     private static let otherApp: pid_t = 200
     private static let maxYields = 1_000
     private static let waitTimeout: Duration = .seconds(5)
+    private static let start = DictationCommand.start(language: nil)
+    private static let firstLanguage = "tr_TR"
+    private static let secondLanguage = "en_US"
 
     private let recorder = FakeRecorder()
     private let inserter = FakeInserter()
@@ -184,7 +189,7 @@ struct DictationCoordinatorTests {
 
     @Test func happyPathPastesIntoSameApp() async {
         let (coordinator, provider) = makeCoordinator()
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         #expect(coordinator.state == .recording)
         #expect(recorder.startCount == 1)
 
@@ -199,10 +204,66 @@ struct DictationCoordinatorTests {
         #expect(request?.audio == FakeRecorder.audio)
     }
 
+    @Test func startLanguageIsPassedToProvider() {
+        let (coordinator, provider) = makeCoordinator()
+        coordinator.handle(.start(language: Self.firstLanguage))
+        coordinator.handle(.finish)
+
+        #expect(provider.requestedLanguages == [Self.firstLanguage])
+    }
+
+    @Test func startWithoutLanguagePassesNil() {
+        let (coordinator, provider) = makeCoordinator()
+        coordinator.handle(Self.start)
+        coordinator.handle(.finish)
+
+        #expect(provider.requestedLanguages == [nil])
+    }
+
+    @Test func changeLanguageWhileRecordingChangesPassedLanguage() {
+        let (coordinator, provider) = makeCoordinator()
+        coordinator.handle(.start(language: Self.firstLanguage))
+        coordinator.handle(.changeLanguage(Self.secondLanguage))
+        coordinator.handle(.finish)
+
+        #expect(provider.requestedLanguages == [Self.secondLanguage])
+    }
+
+    @Test func changeLanguageToDefaultWhileRecordingPassesNil() {
+        let (coordinator, provider) = makeCoordinator()
+        coordinator.handle(.start(language: Self.firstLanguage))
+        coordinator.handle(.changeLanguage(nil))
+        coordinator.handle(.finish)
+
+        #expect(provider.requestedLanguages == [nil])
+    }
+
+    @Test func changeLanguageOutsideRecordingIsIgnored() async {
+        let engine = FakeEngine(.gated(Self.transcript))
+        let (coordinator, provider) = makeCoordinator(engine: engine)
+
+        coordinator.handle(.changeLanguage(Self.secondLanguage))
+        #expect(coordinator.state == .idle)
+
+        coordinator.handle(.start(language: Self.firstLanguage))
+        coordinator.handle(.finish)
+        coordinator.handle(.changeLanguage(Self.secondLanguage))
+        #expect(coordinator.state == .processing)
+        #expect(provider.requestedLanguages == [Self.firstLanguage])
+
+        await engine.release()
+        await waitUntil { coordinator.state == .completed(.inserted) }
+        coordinator.handle(.changeLanguage(Self.secondLanguage))
+        coordinator.handle(.start(language: nil))
+        coordinator.handle(.finish)
+
+        #expect(provider.requestedLanguages == [Self.firstLanguage, nil])
+    }
+
     @Test func lastTranscriptionIsSetForInsertedOutcome() async {
         let (coordinator, _) = makeCoordinator()
         #expect(coordinator.lastTranscription == nil)
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { coordinator.state == .completed(.inserted) }
 
@@ -211,7 +272,7 @@ struct DictationCoordinatorTests {
 
     @Test func lastTranscriptionIsSetForCopiedOutcome() async {
         let (coordinator, _) = makeCoordinator()
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         frontmost.frontmostProcessIdentifier = Self.otherApp
         coordinator.handle(.finish)
         await waitUntil { coordinator.state == .completed(.copiedToClipboard) }
@@ -221,12 +282,12 @@ struct DictationCoordinatorTests {
 
     @Test func lastTranscriptionSurvivesLaterFailure() async {
         let (coordinator, provider) = makeCoordinator()
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { coordinator.state == .completed(.inserted) }
 
         provider.configurationError = ConfigurationError.invalidEndpoint
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
 
         #expect(coordinator.state == .failed(message: ConfigurationError.invalidEndpoint.localizedDescription))
         #expect(coordinator.lastTranscription == Self.transcript)
@@ -235,12 +296,12 @@ struct DictationCoordinatorTests {
     @Test func lastTranscriptionIsReplacedBySecondSuccess() async {
         let secondTranscript = "second text"
         let (coordinator, provider) = makeCoordinator()
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { coordinator.state == .completed(.inserted) }
 
         provider.engine = FakeEngine(.succeed(secondTranscript))
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { coordinator.state != .processing }
 
@@ -251,12 +312,12 @@ struct DictationCoordinatorTests {
     @Test func lastTranscriptionSurvivesLaterEngineFailure() async {
         let error = TranscriptionError.rateLimited
         let (coordinator, provider) = makeCoordinator()
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { coordinator.state == .completed(.inserted) }
 
         provider.engine = FakeEngine(.fail(error))
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { coordinator.state != .processing }
 
@@ -266,11 +327,11 @@ struct DictationCoordinatorTests {
 
     @Test func lastTranscriptionSurvivesLaterCancel() async {
         let (coordinator, _) = makeCoordinator()
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { coordinator.state == .completed(.inserted) }
 
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.cancel)
 
         #expect(coordinator.state == .cancelled)
@@ -279,7 +340,7 @@ struct DictationCoordinatorTests {
 
     @Test func copyLastTranscriptionPassesStoredTextToInserter() async {
         let (coordinator, _) = makeCoordinator()
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { coordinator.state == .completed(.inserted) }
 
@@ -299,7 +360,7 @@ struct DictationCoordinatorTests {
 
     @Test func frontmostAppChangeCopiesOnly() async {
         let (coordinator, _) = makeCoordinator()
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         frontmost.frontmostProcessIdentifier = Self.otherApp
         coordinator.handle(.finish)
         await waitUntil { coordinator.state == .completed(.copiedToClipboard) }
@@ -310,7 +371,7 @@ struct DictationCoordinatorTests {
     @Test func cancelWhileRecordingNeverCallsEngine() async {
         let engine = FakeEngine(.succeed(Self.transcript))
         let (coordinator, _) = makeCoordinator(engine: engine)
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.cancel)
 
         #expect(coordinator.state == .cancelled)
@@ -322,7 +383,7 @@ struct DictationCoordinatorTests {
     @Test func cancelWhileProcessingKeepsTranscription() async {
         let engine = FakeEngine(.gated(Self.transcript))
         let (coordinator, _) = makeCoordinator(engine: engine)
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { await engine.callCount == 1 }
 
@@ -338,7 +399,7 @@ struct DictationCoordinatorTests {
     @Test func escapeWhileProcessingDiscardsLateResult() async {
         let engine = FakeEngine(.gated(Self.transcript))
         let (coordinator, _) = makeCoordinator(engine: engine)
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { await engine.callCount == 1 }
 
@@ -355,23 +416,27 @@ struct DictationCoordinatorTests {
     @Test func escapeWhileHoldingDuringProcessingCancels() async {
         let engine = FakeEngine(.gated(Self.transcript))
         let (coordinator, _) = makeCoordinator(engine: engine)
-        var gesture = PushToTalkGesture()
+        let bindings = [ShortcutBinding(keys: [.rightCommand])]
+        var gesture = ShortcutGesture()
         let origin: TimeInterval = 0
 
-        let inputs: [PushToTalkGesture.Input] = [
-            .triggerPressed(at: origin),
-            .triggerReleased(at: origin + PushToTalkGesture.minimumHold)
+        let inputs: [ShortcutGesture.Input] = [
+            .modifiersChanged(pressed: [.rightCommand], at: origin),
+            .modifiersChanged(pressed: [], at: origin + ShortcutGesture.minimumHold)
         ]
         for input in inputs {
-            if let action = gesture.handle(input) { coordinator.handle(action) }
+            if let action = gesture.handle(input, bindings: bindings) { coordinator.handle(DictationCommand(action)) }
         }
         await waitUntil { await engine.callCount == 1 }
         #expect(coordinator.state == .processing)
 
-        if let action = gesture.handle(.triggerPressed(at: origin + 1)) { coordinator.handle(action) }
+        let press = ShortcutGesture.Input.modifiersChanged(pressed: [.rightCommand], at: origin + 1)
+        if let action = gesture.handle(press, bindings: bindings) { coordinator.handle(DictationCommand(action)) }
         #expect(coordinator.state == .processing)
 
-        if let action = gesture.handle(.otherKeyPressed(isEscape: true)) { coordinator.handle(action) }
+        if let action = gesture.handle(.otherKeyPressed(isEscape: true), bindings: bindings) {
+            coordinator.handle(DictationCommand(action))
+        }
         #expect(coordinator.state == .cancelled)
 
         await engine.release()
@@ -384,7 +449,7 @@ struct DictationCoordinatorTests {
     @Test func engineErrorFailsWithDescription() async {
         let error = TranscriptionError.rateLimited
         let (coordinator, _) = makeCoordinator(engine: FakeEngine(.fail(error)))
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { coordinator.state != .processing }
 
@@ -395,7 +460,7 @@ struct DictationCoordinatorTests {
     @Test func invalidConfigurationFailsWithoutRecording() {
         let error = ConfigurationError.invalidEndpoint
         let (coordinator, _) = makeCoordinator(configurationError: error)
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
 
         #expect(coordinator.state == .failed(message: error.localizedDescription))
         #expect(recorder.startCount == 0)
@@ -404,7 +469,7 @@ struct DictationCoordinatorTests {
     @Test func missingMicrophoneAuthorizationFailsWithoutRecording() {
         microphone.isMicrophoneAuthorized = false
         let (coordinator, _) = makeCoordinator()
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
 
         #expect(coordinator.state == .failed(message: DictationError.microphoneNotAuthorized.localizedDescription))
         #expect(recorder.startCount == 0)
@@ -413,9 +478,9 @@ struct DictationCoordinatorTests {
     @Test func startWhileProcessingIsIgnored() async {
         let engine = FakeEngine(.gated(Self.transcript))
         let (coordinator, _) = makeCoordinator(engine: engine)
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
 
         #expect(coordinator.state == .processing)
         #expect(recorder.startCount == 1)
@@ -426,12 +491,12 @@ struct DictationCoordinatorTests {
     @Test func newStartDuringCompletedSurvivesPendingReset() async {
         let resetDelay = DictationCoordinator.Delays.completedReset
         let (coordinator, _) = makeCoordinator()
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { coordinator.state == .completed(.inserted) }
         await waitUntil { sleeper.pendingCount(for: resetDelay) == 1 }
 
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         #expect(coordinator.state == .recording)
 
         sleeper.fire(resetDelay)
@@ -444,7 +509,7 @@ struct DictationCoordinatorTests {
     @Test func completedResetsToIdleAfterDelay() async {
         let resetDelay = DictationCoordinator.Delays.completedReset
         let (coordinator, _) = makeCoordinator()
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { sleeper.pendingCount(for: resetDelay) == 1 }
 
@@ -455,7 +520,7 @@ struct DictationCoordinatorTests {
     @Test func interruptionWhileRecordingFailsAndCancelsRecorder() async {
         let engine = FakeEngine(.succeed(Self.transcript))
         let (coordinator, _) = makeCoordinator(engine: engine)
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
 
         recorder.interruptionHandler?()
         await waitUntil { coordinator.state != .recording }
@@ -469,7 +534,7 @@ struct DictationCoordinatorTests {
     @Test func interruptionWhileProcessingIsIgnored() async {
         let engine = FakeEngine(.gated(Self.transcript))
         let (coordinator, _) = makeCoordinator(engine: engine)
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         coordinator.handle(.finish)
         await waitUntil { await engine.callCount == 1 }
 
@@ -495,11 +560,36 @@ struct DictationCoordinatorTests {
     @Test func safetyCapFinishesRecording() async {
         let capDelay = DictationCoordinator.Delays.maximumRecording
         let (coordinator, _) = makeCoordinator()
-        coordinator.handle(.start)
+        coordinator.handle(Self.start)
         await waitUntil { sleeper.pendingCount(for: capDelay) == 1 }
 
         sleeper.fire(capDelay)
         await waitUntil { coordinator.state == .completed(.inserted) }
         #expect(recorder.stopCount == 1)
+    }
+
+    @Test func safetyCapFinishUsesSessionLanguage() async {
+        let capDelay = DictationCoordinator.Delays.maximumRecording
+        let (coordinator, provider) = makeCoordinator()
+        coordinator.handle(.start(language: Self.firstLanguage))
+        coordinator.handle(.changeLanguage(Self.secondLanguage))
+        await waitUntil { sleeper.pendingCount(for: capDelay) == 1 }
+
+        sleeper.fire(capDelay)
+        await waitUntil { coordinator.state == .completed(.inserted) }
+        #expect(provider.requestedLanguages == [Self.secondLanguage])
+    }
+
+    @Test func gestureActionsMapToCommands() {
+        let withLanguage = ShortcutBinding(keys: [.rightCommand], language: Self.firstLanguage)
+        let withDefault = ShortcutBinding(keys: [.rightOption])
+
+        #expect(DictationCommand(.start(withLanguage)) == .start(language: Self.firstLanguage))
+        #expect(DictationCommand(.start(withDefault)) == .start(language: nil))
+        #expect(DictationCommand(.switched(withLanguage)) == .changeLanguage(Self.firstLanguage))
+        #expect(DictationCommand(.switched(withDefault)) == .changeLanguage(nil))
+        #expect(DictationCommand(.finish) == .finish)
+        #expect(DictationCommand(.cancel) == .cancel)
+        #expect(DictationCommand(.escape) == .escape)
     }
 }

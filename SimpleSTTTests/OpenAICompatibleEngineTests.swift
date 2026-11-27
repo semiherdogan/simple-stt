@@ -104,13 +104,12 @@ struct OpenAICompatibleEngineTests {
 
     private func makeEngine(
         apiKey: String? = apiKey,
-        headers: [HTTPHeaderField] = [],
-        prompt: String? = nil
+        headers: [HTTPHeaderField] = []
     ) -> OpenAICompatibleEngine {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubURLProtocol.self]
         return OpenAICompatibleEngine(
-            configuration: .init(endpoint: Self.endpoint, model: Self.model, apiKey: apiKey, headers: headers, prompt: prompt),
+            configuration: .init(endpoint: Self.endpoint, model: Self.model, apiKey: apiKey, headers: headers),
             session: URLSession(configuration: configuration)
         )
     }
@@ -157,31 +156,6 @@ struct OpenAICompatibleEngineTests {
             + wav
             + Data("\r\n--".utf8)
         #expect(captured.body.range(of: expectedPart) != nil)
-    }
-
-    @Test(arguments: ["Ada, Kubernetes", "Şişli, İstanbul, çğıöü\nSecond line"])
-    func sendsPromptPartVerbatim(prompt: String) async throws {
-        StubURLProtocol.configure(.respond(status: 200, body: json("hello")))
-        _ = try await makeEngine(prompt: prompt).transcribe(Self.request)
-
-        let captured = try #require(StubURLProtocol.lastRequest)
-        let expectedPart = Data("name=\"prompt\"\r\n\r\n".utf8) + Data(prompt.utf8) + Data("\r\n--".utf8)
-        #expect(captured.body.range(of: expectedPart) != nil)
-        let body = String(decoding: captured.body, as: UTF8.self)
-        #expect(body.contains("name=\"model\"\r\n\r\n\(Self.model)\r\n"))
-        #expect(body.contains("name=\"file\"; filename=\"audio.wav\""))
-        #expect(body.components(separatedBy: "Content-Disposition").count == 4)
-    }
-
-    @Test(arguments: [nil, ""])
-    func omitsPromptPartWhenNilOrEmpty(prompt: String?) async throws {
-        StubURLProtocol.configure(.respond(status: 200, body: json("hello")))
-        _ = try await makeEngine(prompt: prompt).transcribe(Self.request)
-
-        let captured = try #require(StubURLProtocol.lastRequest)
-        let body = String(decoding: captured.body, as: UTF8.self)
-        #expect(!body.contains("name=\"prompt\""))
-        #expect(body.components(separatedBy: "Content-Disposition").count == 3)
     }
 
     @Test(arguments: [nil, ""])
@@ -264,6 +238,8 @@ struct OpenAICompatibleEngineTests {
     }
 
     @Test(arguments: [
+        (400, TranscriptionError.requestRejected),
+        (422, TranscriptionError.requestRejected),
         (401, TranscriptionError.authenticationFailed(status: 401)),
         (403, TranscriptionError.authenticationFailed(status: 403)),
         (404, TranscriptionError.notFound),
@@ -279,14 +255,6 @@ struct OpenAICompatibleEngineTests {
         StubURLProtocol.configure(.respond(status: status, body: Data("{\"error\":\"x\"}".utf8)))
         await #expect(throws: expected) {
             try await makeEngine().transcribe(Self.request)
-        }
-    }
-
-    @Test(arguments: [400, 422], ["Ada, Kubernetes", nil])
-    func rejectedRequestReportsPromptPresence(status: Int, prompt: String?) async {
-        StubURLProtocol.configure(.respond(status: status, body: Data("{\"error\":\"x\"}".utf8)))
-        await #expect(throws: TranscriptionError.requestRejected(promptSent: prompt != nil)) {
-            try await makeEngine(prompt: prompt).transcribe(Self.request)
         }
     }
 

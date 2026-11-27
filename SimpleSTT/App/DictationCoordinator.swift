@@ -11,7 +11,16 @@ protocol AudioRecording: AnyObject {
 @MainActor
 protocol TranscriptionEngineProviding: AnyObject {
     func validateConfiguration() throws
-    func makeEngine() throws -> any TranscriptionEngine
+    // A nil language means the default language setting.
+    func makeEngine(language: String?) throws -> any TranscriptionEngine
+}
+
+enum DictationCommand: Sendable, Equatable {
+    case start(language: String?)
+    case changeLanguage(String?)
+    case finish
+    case cancel
+    case escape
 }
 
 @MainActor
@@ -83,6 +92,7 @@ final class DictationCoordinator {
     @ObservationIgnored private var transitionCount = 0
     @ObservationIgnored private var sessionID = 0
     @ObservationIgnored private var startProcessIdentifier: pid_t?
+    @ObservationIgnored private var sessionLanguage: String?
     @ObservationIgnored private var transcriptionTask: Task<Void, Never>?
     @ObservationIgnored private var safetyCapTask: Task<Void, Never>?
     @ObservationIgnored private var resetTask: Task<Void, Never>?
@@ -123,9 +133,11 @@ final class DictationCoordinator {
         state == .recording || state == .processing
     }
 
-    func handle(_ action: PushToTalkGesture.Action) {
-        switch action {
-        case .start: startRecording()
+    func handle(_ command: DictationCommand) {
+        switch command {
+        case .start(let language): startRecording(language: language)
+        case .changeLanguage(let language) where state == .recording: sessionLanguage = language
+        case .changeLanguage: break
         case .finish: finishRecording()
         // An aborted hold only discards its own recording; a transcription already in flight survives it.
         case .cancel where state == .recording: cancel()
@@ -140,9 +152,10 @@ final class DictationCoordinator {
         try? inserter.copyToClipboard(lastTranscription)
     }
 
-    private func startRecording() {
+    private func startRecording(language: String?) {
         guard apply(.startRecording) else { return }
         sessionID += 1
+        sessionLanguage = language
 
         guard microphone.isMicrophoneAuthorized else {
             fail(with: DictationError.microphoneNotAuthorized)
@@ -174,7 +187,7 @@ final class DictationCoordinator {
         do {
             let audio = try recorder.stop()
             request = TranscriptionRequest(audio: audio)
-            engine = try engineProvider.makeEngine()
+            engine = try engineProvider.makeEngine(language: sessionLanguage)
         } catch {
             fail(with: error)
             return

@@ -8,6 +8,7 @@ struct LiveTranscriptionEngineProviderTests {
     private static let endpoint = "https://api.example.com/v1"
     private static let model = "test-model"
     private static let language = "tr_TR"
+    private static let overrideLanguage = "en_US"
 
     private struct Fixture {
         let settings: SettingsStore
@@ -46,11 +47,24 @@ struct LiveTranscriptionEngineProviderTests {
             fixture.settings.engineKind = .appleDictation
             fixture.settings.dictationLanguage = Self.language
 
-            let engine = try #require(try fixture.provider.makeEngine() as? AppleDictationEngine)
+            let engine = try #require(try fixture.provider.makeEngine(language: nil) as? AppleDictationEngine)
 
             #expect(engine.languageIdentifier == Self.language)
             #expect(fixture.keychain.readCount == 0)
             #expect(fixture.headerStorage.readCount == 0)
+        }
+    }
+
+    @Test func appleDictationEngineUsesLanguageOverride() throws {
+        try withFixture { fixture in
+            fixture.settings.engineKind = .appleDictation
+            fixture.settings.dictationLanguage = Self.language
+
+            let engine = try #require(
+                try fixture.provider.makeEngine(language: Self.overrideLanguage) as? AppleDictationEngine
+            )
+
+            #expect(engine.languageIdentifier == Self.overrideLanguage)
         }
     }
 
@@ -83,7 +97,7 @@ struct LiveTranscriptionEngineProviderTests {
             fixture.settings.model = Self.model
 
             try fixture.provider.validateConfiguration()
-            _ = try #require(try fixture.provider.makeEngine() as? OpenAICompatibleEngine)
+            _ = try #require(try fixture.provider.makeEngine(language: Self.overrideLanguage) as? OpenAICompatibleEngine)
 
             #expect(fixture.keychain.readCount == 1)
             #expect(fixture.headerStorage.readCount == 1)

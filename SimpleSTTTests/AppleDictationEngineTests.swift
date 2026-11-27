@@ -50,4 +50,20 @@ struct AppleDictationEngineTests {
     func inputWithoutWholeSampleGivesNil(pcm: Data) {
         #expect(AppleDictationEngine.makeBuffer(pcm: pcm, sampleRate: Self.sampleRate) == nil)
     }
+
+    private static let installed = [Locale(identifier: "tr_TR"), Locale(identifier: "en_US")]
+
+    @Test(arguments: ["en_US", "en-US", "tr_TR", "tr-TR"])
+    func installedLocaleIsFoundRegardlessOfSeparator(identifier: String) {
+        #expect(AppleDictationEngine.isInstalled(Locale(identifier: identifier), in: Self.installed))
+    }
+
+    @Test(arguments: ["en_GB", "de_DE", "en"])
+    func otherLocaleIsNotInstalled(identifier: String) {
+        #expect(!AppleDictationEngine.isInstalled(Locale(identifier: identifier), in: Self.installed))
+    }
+
+    @Test func nothingIsInstalledInEmptyList() {
+        #expect(!AppleDictationEngine.isInstalled(Locale(identifier: "en_US"), in: []))
+    }
 }

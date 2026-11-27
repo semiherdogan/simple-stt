@@ -13,6 +13,7 @@ final class AppEnvironment {
     let keychain: KeychainStore
     let headerStore: CustomHeaderStore
     let permissions: Permissions
+    let captureState: ShortcutCaptureState
     let coordinator: DictationCoordinator
     private let hotkeyMonitor: HotkeyMonitor
     private let overlay: OverlayController?
@@ -22,6 +23,7 @@ final class AppEnvironment {
         let keychain = KeychainStore()
         let headerStore = CustomHeaderStore(storage: KeychainStore(account: KeychainStore.customHeadersAccount))
         let permissions = Permissions()
+        let captureState = ShortcutCaptureState()
         let levelMeter = AudioLevelMeter()
         let coordinator = DictationCoordinator(
             recorder: AudioRecorder(levelMeter: levelMeter),
@@ -31,8 +33,9 @@ final class AppEnvironment {
             microphone: permissions
         )
         let hotkeyMonitor = HotkeyMonitor(
-            trigger: { settings.pushToTalkKey },
-            onAction: { [weak coordinator] action in coordinator?.handle(action) }
+            bindings: { settings.shortcuts },
+            captureState: captureState,
+            onAction: { [weak coordinator] action in coordinator?.handle(DictationCommand(action)) }
         )
         let overlay = Self.isRunningTests
             ? nil
@@ -47,6 +50,7 @@ final class AppEnvironment {
         self.keychain = keychain
         self.headerStore = headerStore
         self.permissions = permissions
+        self.captureState = captureState
         self.coordinator = coordinator
         self.hotkeyMonitor = hotkeyMonitor
         self.overlay = overlay
@@ -83,12 +87,12 @@ final class LiveTranscriptionEngineProvider: TranscriptionEngineProviding {
         }
     }
 
-    func makeEngine() throws -> any TranscriptionEngine {
+    func makeEngine(language: String?) throws -> any TranscriptionEngine {
         switch settings.engineKind {
         case .openAICompatible:
             return try makeOpenAICompatibleEngine()
         case .appleDictation:
-            return AppleDictationEngine(languageIdentifier: settings.dictationLanguage)
+            return AppleDictationEngine(languageIdentifier: language ?? settings.dictationLanguage)
         }
     }
 
@@ -104,10 +108,25 @@ final class LiveTranscriptionEngineProvider: TranscriptionEngineProviding {
             endpoint: endpoint,
             model: model,
             apiKey: try keychain.read(),
-            headers: headers,
-            prompt: settings.requestPrompt
+            headers: headers
         )
         return OpenAICompatibleEngine(configuration: configuration, session: session)
+    }
+}
+
+extension DictationCommand {
+    init(_ action: ShortcutGesture.Action) {
+        switch action {
+        case .start(let binding): self = .start(language: Self.language(of: binding))
+        case .switched(let binding): self = .changeLanguage(Self.language(of: binding))
+        case .finish: self = .finish
+        case .cancel: self = .cancel
+        case .escape: self = .escape
+        }
+    }
+
+    private static func language(of binding: ShortcutBinding) -> String? {
+        binding.language == ShortcutBinding.defaultLanguage ? nil : binding.language
     }
 }
 

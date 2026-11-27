@@ -18,13 +18,23 @@ struct AppleDictationEngine: TranscriptionEngine {
         self.languageIdentifier = languageIdentifier
     }
 
-    static func supportedLocales() async -> [Locale] {
-        await DictationTranscriber.supportedLocales
+    static func installedLocales() async -> [Locale] {
+        await DictationTranscriber.installedLocales
+    }
+
+    // BCP 47 form so "en-US" and "en_US" compare equal; Locale equality treats them as different.
+    static func isInstalled(_ locale: Locale, in installed: [Locale]) -> Bool {
+        let identifier = locale.identifier(.bcp47)
+        return installed.contains { $0.identifier(.bcp47) == identifier }
     }
 
     func transcribe(_ request: TranscriptionRequest) async throws -> TranscriptionResult {
         let started = Date()
         guard let locale = await resolveLocale() else { throw TranscriptionError.languageUnsupported }
+        // A supported but not installed locale fails later in analysis with an unrelated audio format error.
+        guard Self.isInstalled(locale, in: await Self.installedLocales()) else {
+            throw TranscriptionError.languageNotInstalled
+        }
         guard let buffer = Self.makeBuffer(pcm: request.audio.pcm, sampleRate: request.audio.sampleRate) else {
             throw TranscriptionError.emptyTranscription
         }

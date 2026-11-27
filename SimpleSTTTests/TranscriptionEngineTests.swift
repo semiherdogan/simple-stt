@@ -11,14 +11,14 @@ struct TranscriptionEngineTests {
         .rateLimited,
         .providerUnavailable(status: 503),
         .redirected,
-        .requestRejected(promptSent: true),
-        .requestRejected(promptSent: false),
+        .requestRejected,
         .unexpectedStatus(418),
         .invalidResponse,
         .emptyTranscription,
         .timedOut,
         .network(.notConnectedToInternet),
         .languageUnsupported,
+        .languageNotInstalled,
         .onDeviceFailed,
     ]
 

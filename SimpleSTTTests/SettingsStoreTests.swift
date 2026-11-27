@@ -6,11 +6,11 @@ import Testing
 struct SettingsStoreTests {
     private static let suitePrefix = "SimpleSTTTests.SettingsStore."
 
-    private func withIsolatedDefaults(_ body: (UserDefaults, String) -> Void) {
+    private func withIsolatedDefaults(_ body: (UserDefaults, String) throws -> Void) rethrows {
         let name = Self.suitePrefix + UUID().uuidString
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
-        body(defaults, name)
+        try body(defaults, name)
     }
 
     @Test func overlayPositionDefaultsToNotch() {
@@ -31,46 +31,6 @@ struct SettingsStoreTests {
         withIsolatedDefaults { defaults, _ in
             defaults.set("bottom", forKey: SettingsStore.DefaultsKey.overlayPosition)
             #expect(SettingsStore(defaults: defaults).overlayPosition == SettingsStore.defaultOverlayPosition)
-        }
-    }
-
-    @Test func promptDefaultsToEmpty() {
-        withIsolatedDefaults { defaults, _ in
-            let store = SettingsStore(defaults: defaults)
-            #expect(store.prompt.isEmpty)
-            #expect(store.requestPrompt == nil)
-        }
-    }
-
-    @Test func promptPersists() {
-        withIsolatedDefaults { defaults, _ in
-            SettingsStore(defaults: defaults).prompt = "Şişli"
-            #expect(defaults.string(forKey: SettingsStore.DefaultsKey.prompt) == "Şişli")
-            #expect(SettingsStore(defaults: defaults).prompt == "Şişli")
-        }
-    }
-
-    @Test func requestPromptIsNilForEmptyPrompt() {
-        withIsolatedDefaults { defaults, _ in
-            let store = SettingsStore(defaults: defaults)
-            store.prompt = ""
-            #expect(store.requestPrompt == nil)
-        }
-    }
-
-    @Test func requestPromptIsNilForWhitespaceAndNewlineOnlyPrompt() {
-        withIsolatedDefaults { defaults, _ in
-            let store = SettingsStore(defaults: defaults)
-            store.prompt = " \n\t  \n "
-            #expect(store.requestPrompt == nil)
-        }
-    }
-
-    @Test func requestPromptStripsSurroundingWhitespaceKeepsInternal() {
-        withIsolatedDefaults { defaults, _ in
-            let store = SettingsStore(defaults: defaults)
-            store.prompt = " \n\t Çağrı\nKubernetes  x \n "
-            #expect(store.requestPrompt == "Çağrı\nKubernetes  x")
         }
     }
 
@@ -106,6 +66,83 @@ struct SettingsStoreTests {
             SettingsStore(defaults: defaults).dictationLanguage = "tr_TR"
             #expect(defaults.string(forKey: SettingsStore.DefaultsKey.dictationLanguage) == "tr_TR")
             #expect(SettingsStore(defaults: defaults).dictationLanguage == "tr_TR")
+        }
+    }
+
+    @Test func shortcutsDefaultToRightCommandWithDefaultLanguage() {
+        withIsolatedDefaults { defaults, _ in
+            let shortcuts = SettingsStore(defaults: defaults).shortcuts
+            #expect(shortcuts.count == 1)
+            #expect(shortcuts.first?.keys == [.rightCommand])
+            #expect(shortcuts.first?.language == ShortcutBinding.defaultLanguage)
+        }
+    }
+
+    @Test(arguments: [ModifierKey.rightCommand, .rightOption, .rightControl])
+    func shortcutsMigrateFromLegacyKey(key: ModifierKey) {
+        withIsolatedDefaults { defaults, _ in
+            defaults.set(key.rawValue, forKey: SettingsStore.DefaultsKey.legacyPushToTalkKey)
+            let shortcuts = SettingsStore(defaults: defaults).shortcuts
+            #expect(shortcuts.map(\.keys) == [[key]])
+            #expect(shortcuts.first?.language == ShortcutBinding.defaultLanguage)
+        }
+    }
+
+    @Test func invalidLegacyKeyMigratesToRightCommand() {
+        withIsolatedDefaults { defaults, _ in
+            defaults.set("capsLock", forKey: SettingsStore.DefaultsKey.legacyPushToTalkKey)
+            #expect(SettingsStore(defaults: defaults).shortcuts.map(\.keys) == [[.rightCommand]])
+        }
+    }
+
+    @Test func storedShortcutsWinOverLegacyKey() {
+        withIsolatedDefaults { defaults, _ in
+            defaults.set(ModifierKey.rightOption.rawValue, forKey: SettingsStore.DefaultsKey.legacyPushToTalkKey)
+            let stored = [ShortcutBinding(keys: [.leftShift, .function], language: "tr_TR")]
+            SettingsStore(defaults: defaults).shortcuts = stored
+            #expect(SettingsStore(defaults: defaults).shortcuts == stored)
+        }
+    }
+
+    @Test func shortcutsPersist() {
+        withIsolatedDefaults { defaults, _ in
+            let stored = [
+                ShortcutBinding(keys: [.rightCommand]),
+                ShortcutBinding(keys: [.rightCommand, .rightShift], language: "tr_TR"),
+                ShortcutBinding(),
+            ]
+            SettingsStore(defaults: defaults).shortcuts = stored
+            #expect(defaults.data(forKey: SettingsStore.DefaultsKey.shortcuts) != nil)
+            #expect(SettingsStore(defaults: defaults).shortcuts == stored)
+        }
+    }
+
+    @Test func corruptShortcutsFallBackToDefaultBinding() {
+        withIsolatedDefaults { defaults, _ in
+            defaults.set(Data("not json".utf8), forKey: SettingsStore.DefaultsKey.shortcuts)
+            let shortcuts = SettingsStore(defaults: defaults).shortcuts
+            #expect(shortcuts.map(\.keys) == [[.rightCommand]])
+            #expect(shortcuts.first?.language == ShortcutBinding.defaultLanguage)
+        }
+    }
+
+    @Test func emptyStoredShortcutsFallBackToDefaultBinding() throws {
+        try withIsolatedDefaults { defaults, _ in
+            let data = try JSONEncoder().encode([ShortcutBinding]())
+            defaults.set(data, forKey: SettingsStore.DefaultsKey.shortcuts)
+            let shortcuts = SettingsStore(defaults: defaults).shortcuts
+            #expect(shortcuts.map(\.keys) == [[.rightCommand]])
+            #expect(shortcuts.first?.language == ShortcutBinding.defaultLanguage)
+        }
+    }
+
+    @Test func onlyEmptyRowShortcutsFallBackToDefaultBinding() throws {
+        try withIsolatedDefaults { defaults, _ in
+            let data = try JSONEncoder().encode([ShortcutBinding(), ShortcutBinding()])
+            defaults.set(data, forKey: SettingsStore.DefaultsKey.shortcuts)
+            let shortcuts = SettingsStore(defaults: defaults).shortcuts
+            #expect(shortcuts.map(\.keys) == [[.rightCommand]])
+            #expect(shortcuts.first?.language == ShortcutBinding.defaultLanguage)
         }
     }
 

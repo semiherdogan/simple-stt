@@ -15,7 +15,12 @@ struct SimpleSTTApp: App {
         .menuBarExtraStyle(.menu)
 
         Settings {
-            SettingsView(settings: environment.settings, keychain: environment.keychain, headerStore: environment.headerStore)
+            SettingsView(
+                settings: environment.settings,
+                keychain: environment.keychain,
+                headerStore: environment.headerStore,
+                captureState: environment.captureState
+            )
         }
     }
 }

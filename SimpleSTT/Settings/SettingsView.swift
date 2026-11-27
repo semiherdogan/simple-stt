@@ -2,27 +2,22 @@ import SwiftUI
 
 struct SettingsView: View {
     static let formWidth: CGFloat = 460
-    static let promptMinLines = 3
-    static let promptMaxLines = 6
     static let remoteCaption = "Audio is sent to the endpoint above."
     static let onDeviceCaption = "Audio is transcribed on this Mac and is not sent anywhere."
+    static let installedLanguagesCaption = "Only languages installed on this Mac are listed."
     static let systemDefaultLanguageLabel = "System default"
-
-    private struct LanguageOption: Hashable {
-        let identifier: String
-        let label: String
-    }
 
     @Bindable var settings: SettingsStore
     let keychain: KeychainStore
     let headerStore: CustomHeaderStore
+    let captureState: ShortcutCaptureState
 
     @State private var apiKey = ""
     // nil until the Keychain read succeeds, so a failed read never overwrites the stored key.
     @State private var storedAPIKey: String?
     @State private var keychainError: String?
     @State private var launchAtLogin = LaunchAtLoginModel()
-    @State private var languageOptions: [LanguageOption] = []
+    @State private var languageOptions: [LanguageOption]?
 
     var body: some View {
         Form {
@@ -42,12 +37,8 @@ struct SettingsView: View {
             if settings.engineKind == .openAICompatible {
                 CustomHeadersSection(store: headerStore)
             }
+            ShortcutsSection(settings: settings, captureState: captureState)
             Section {
-                Picker("Push-to-talk key", selection: $settings.pushToTalkKey) {
-                    ForEach(PushToTalkKey.allCases, id: \.self) { key in
-                        Text(key.displayName).tag(key)
-                    }
-                }
                 Toggle("Launch at login", isOn: Binding(
                     get: { launchAtLogin.isRegistered },
                     set: { launchAtLogin.setEnabled($0) }
@@ -82,11 +73,6 @@ struct SettingsView: View {
         TextField("Endpoint", text: $settings.endpoint, prompt: Text("https://api.example.com/v1"))
         endpointStatus
         TextField("Model", text: $settings.model)
-        TextField("Prompt", text: $settings.prompt, axis: .vertical)
-            .lineLimit(Self.promptMinLines...Self.promptMaxLines)
-        Text("Sent with every request as a hint: names, terms and preferred spellings. Leave empty to send nothing. Support depends on the provider.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
         SecureField("API Key", text: $apiKey)
             .onChange(of: apiKey, saveAPIKey)
         if let keychainError {
@@ -107,32 +93,21 @@ struct SettingsView: View {
                 Text(option.label).tag(option.identifier)
             }
         }
-        .task { await loadLanguageOptions() }
+        .task { languageOptions = await LanguageOption.installed() }
         Text(Self.onDeviceCaption)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        Text(Self.installedLanguagesCaption)
             .font(.caption)
             .foregroundStyle(.secondary)
     }
 
-    // A stored identifier missing from the list stays visible instead of the picker silently showing nothing.
     private var displayedLanguageOptions: [LanguageOption] {
-        let stored = settings.dictationLanguage
-        guard stored != AppleDictationEngine.systemLanguage,
-              !languageOptions.contains(where: { $0.identifier == stored })
-        else { return languageOptions }
-        return languageOptions + [LanguageOption(identifier: stored, label: stored)]
-    }
-
-    private func loadLanguageOptions() async {
-        guard languageOptions.isEmpty else { return }
-        let locales = await AppleDictationEngine.supportedLocales()
-        languageOptions = locales
-            .map { locale in
-                LanguageOption(
-                    identifier: locale.identifier,
-                    label: Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
-                )
-            }
-            .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        LanguageOption.displayed(
+            languageOptions,
+            selected: settings.dictationLanguage,
+            defaultMarker: AppleDictationEngine.systemLanguage
+        )
     }
 
     @ViewBuilder

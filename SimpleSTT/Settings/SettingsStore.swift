@@ -35,14 +35,15 @@ final class SettingsStore {
     enum DefaultsKey {
         static let endpoint = "settings.endpoint"
         static let model = "settings.model"
-        static let prompt = "settings.prompt"
-        static let pushToTalkKey = "settings.pushToTalkKey"
+        // Pre-shortcut single key setting, read only to migrate into shortcuts.
+        static let legacyPushToTalkKey = "settings.pushToTalkKey"
+        static let shortcuts = "settings.shortcuts"
         static let overlayPosition = "settings.overlayPosition"
         static let engineKind = "settings.engineKind"
         static let dictationLanguage = "settings.dictationLanguage"
     }
 
-    static let defaultPushToTalkKey = PushToTalkKey.rightCommand
+    static let defaultShortcutKey = ModifierKey.rightCommand
     static let defaultOverlayPosition = OverlayPosition.notch
     static let defaultEngineKind = TranscriptionEngineKind.openAICompatible
     static let defaultDictationLanguage = AppleDictationEngine.systemLanguage
@@ -57,12 +58,11 @@ final class SettingsStore {
         didSet { defaults.set(model, forKey: DefaultsKey.model) }
     }
 
-    var prompt: String {
-        didSet { defaults.set(prompt, forKey: DefaultsKey.prompt) }
-    }
-
-    var pushToTalkKey: PushToTalkKey {
-        didSet { defaults.set(pushToTalkKey.rawValue, forKey: DefaultsKey.pushToTalkKey) }
+    var shortcuts: [ShortcutBinding] {
+        didSet {
+            guard let data = try? JSONEncoder().encode(shortcuts) else { return }
+            defaults.set(data, forKey: DefaultsKey.shortcuts)
+        }
     }
 
     var overlayPosition: OverlayPosition {
@@ -82,14 +82,22 @@ final class SettingsStore {
         self.defaults = defaults
         endpoint = defaults.string(forKey: DefaultsKey.endpoint) ?? ""
         model = defaults.string(forKey: DefaultsKey.model) ?? ""
-        prompt = defaults.string(forKey: DefaultsKey.prompt) ?? ""
-        pushToTalkKey = defaults.string(forKey: DefaultsKey.pushToTalkKey).flatMap(PushToTalkKey.init(rawValue:))
-            ?? Self.defaultPushToTalkKey
+        shortcuts = Self.loadShortcuts(from: defaults)
         overlayPosition = defaults.string(forKey: DefaultsKey.overlayPosition).flatMap(OverlayPosition.init(rawValue:))
             ?? Self.defaultOverlayPosition
         engineKind = defaults.string(forKey: DefaultsKey.engineKind).flatMap(TranscriptionEngineKind.init(rawValue:))
             ?? Self.defaultEngineKind
         dictationLanguage = defaults.string(forKey: DefaultsKey.dictationLanguage) ?? Self.defaultDictationLanguage
+    }
+
+    private static func loadShortcuts(from defaults: UserDefaults) -> [ShortcutBinding] {
+        if let data = defaults.data(forKey: DefaultsKey.shortcuts),
+           let stored = try? JSONDecoder().decode([ShortcutBinding].self, from: data),
+           stored.contains(where: { !$0.keys.isEmpty }) {
+            return stored
+        }
+        let legacyKey = defaults.string(forKey: DefaultsKey.legacyPushToTalkKey).flatMap(ModifierKey.init(rawValue:))
+        return [ShortcutBinding(keys: [legacyKey ?? defaultShortcutKey])]
     }
 
     var resolvedEndpoint: Result<URL, EndpointError> {
@@ -98,11 +106,6 @@ final class SettingsStore {
 
     var trimmedModel: String {
         model.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    var requestPrompt: String? {
-        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
     }
 
     func validatedEndpointAndModel() throws -> (endpoint: URL, model: String) {
