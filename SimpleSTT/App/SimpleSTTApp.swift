@@ -2,12 +2,9 @@ import SwiftUI
 
 @main
 struct SimpleSTTApp: App {
-    private let environment: AppEnvironment
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
-    init() {
-        environment = AppEnvironment()
-        environment.bootstrap()
-    }
+    private var environment: AppEnvironment { appDelegate.environment }
 
     var body: some Scene {
         MenuBarExtra {
@@ -79,6 +76,16 @@ extension RecordingState {
         case .completed(.copiedToClipboard): "Copied to clipboard"
         case .cancelled: "Cancelled"
         case .failed(let message): message
+        }
+    }
+
+    var overlayText: String? {
+        switch self {
+        case .idle, .recording, .failed: nil
+        case .processing, .inserting: statusText
+        case .completed(.inserted): "Done"
+        case .completed(.copiedToClipboard): "Copied"
+        case .cancelled: statusText
         }
     }
 }

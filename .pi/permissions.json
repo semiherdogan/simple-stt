@@ -1,0 +1,10 @@
+{
+    "version": 1,
+    "agents": {
+        "*": {
+            "bash": {
+                "make": "allow"
+            }
+        }
+    }
+}

@@ -1,0 +1,132 @@
+import CoreGraphics
+import Testing
+@testable import SimpleSTT
+
+struct OverlayLayoutTests {
+    private static let accuracy: CGFloat = 0.001
+    private static let menuBarHeight: CGFloat = 32
+    private static let auxiliaryWidth: CGFloat = 653
+    private static let notchScreen = CGRect(x: 0, y: 0, width: 1_512, height: 982)
+    private static let plainScreen = CGRect(x: 0, y: 0, width: 1_920, height: 1_080)
+    private static let secondaryOrigin = CGPoint(x: 1_512, y: -200)
+    private static let narrowWidth: CGFloat = 200
+
+    private static func visible(of screen: CGRect) -> CGRect {
+        CGRect(x: screen.minX, y: screen.minY, width: screen.width, height: screen.height - menuBarHeight)
+    }
+
+    private static func resolve(
+        _ position: OverlayPosition,
+        screen: CGRect,
+        safeTop: CGFloat = .zero,
+        left: CGFloat? = nil,
+        right: CGFloat? = nil
+    ) -> OverlayPlacement {
+        OverlayLayout.resolve(
+            position: position, screenFrame: screen, visibleFrame: visible(of: screen),
+            safeAreaTop: safeTop, auxiliaryLeftWidth: left, auxiliaryRightWidth: right
+        )
+    }
+
+    private static func notch(on screen: CGRect, position: OverlayPosition = .notch) -> OverlayPlacement {
+        resolve(position, screen: screen, safeTop: menuBarHeight, left: auxiliaryWidth, right: auxiliaryWidth)
+    }
+
+    @Test func notchModeOnNotchScreen() throws {
+        let placement = Self.notch(on: Self.notchScreen)
+        let size = try #require(placement.notchSize)
+        let frame = placement.panelFrame
+
+        #expect(placement.position == .notch)
+        #expect(size.width == Self.notchScreen.width - 2 * Self.auxiliaryWidth)
+        #expect(size.height == Self.menuBarHeight)
+        #expect(abs(frame.midX - Self.notchScreen.midX) < Self.accuracy)
+        #expect(frame.maxY == Self.notchScreen.maxY)
+        #expect(frame.width == size.width + 2 * OverlayLayout.wingWidth)
+    }
+
+    @Test func notchModeWithoutNotchFallsBackToTopCenter() {
+        let placement = Self.resolve(.notch, screen: Self.plainScreen)
+        #expect(placement.position == .topCenter)
+        #expect(placement.notchSize == nil)
+    }
+
+    @Test func notchModeWithMissingAuxiliaryAreaFallsBack() {
+        let placement = Self.resolve(.notch, screen: Self.notchScreen, safeTop: Self.menuBarHeight, left: Self.auxiliaryWidth, right: nil)
+        #expect(placement.position == .topCenter)
+    }
+
+    @Test func topCenterPositionIgnoresNotch() {
+        let placement = Self.notch(on: Self.notchScreen, position: .topCenter)
+        #expect(placement.position == .topCenter)
+    }
+
+    @Test func topCenterSitsBelowVisibleTopAndCentered() {
+        let placement = Self.resolve(.topCenter, screen: Self.plainScreen)
+        let frame = placement.panelFrame
+
+        // Visible top is 1080 - 32 = 1048; capsule top is 8 below it (1040); inset is 16.
+        #expect(frame.maxY == 1_056)
+        #expect(frame.maxY - placement.shapeTopInset == 1_040)
+        #expect(frame.width == 372)
+        #expect(frame.height == 76)
+        #expect(frame.minY == 980)
+        #expect(frame.midX == 960)
+        #expect(placement.shapeTopInset == 16)
+    }
+
+    @Test func notchCentersOnNotchWithUnequalAuxiliaryWidths() throws {
+        let screen = CGRect(x: 100, y: 50, width: 1_000, height: 700)
+        let placement = Self.resolve(.notch, screen: screen, safeTop: 30, left: 400, right: 450)
+        let size = try #require(placement.notchSize)
+
+        // Notch spans x 500...650, center 575; screen center would be 600.
+        #expect(size == CGSize(width: 150, height: 30))
+        #expect(placement.panelFrame.midX == 575)
+        #expect(placement.panelFrame.minX == 380)
+        #expect(placement.panelFrame.width == 390)
+        #expect(placement.panelFrame.maxY == 750)
+        #expect(placement.shapeTopInset == 0)
+    }
+
+    @Test func secondaryScreenWithNonZeroOrigin() {
+        let screen = CGRect(origin: Self.secondaryOrigin, size: Self.plainScreen.size)
+        let topCenter = Self.resolve(.topCenter, screen: screen).panelFrame
+        let notch = Self.notch(on: CGRect(origin: Self.secondaryOrigin, size: Self.notchScreen.size)).panelFrame
+
+        #expect(abs(topCenter.midX - screen.midX) < Self.accuracy)
+        // Visible top is -200 + 1048 = 848; capsule top 840; panel top one 16 inset above.
+        #expect(topCenter.maxY == 856)
+        #expect(screen.contains(topCenter))
+        #expect(notch.maxY == Self.secondaryOrigin.y + Self.notchScreen.height)
+        #expect(abs(notch.midX - (Self.secondaryOrigin.x + Self.notchScreen.width / 2)) < Self.accuracy)
+    }
+
+    @Test(arguments: [OverlayPosition.notch, .topCenter])
+    func narrowScreenKeepsFrameInside(position: OverlayPosition) {
+        let screen = CGRect(x: Self.secondaryOrigin.x, y: Self.secondaryOrigin.y, width: Self.narrowWidth, height: Self.plainScreen.height)
+        let placement = Self.resolve(position, screen: screen, safeTop: Self.menuBarHeight, left: Self.narrowWidth / 4, right: Self.narrowWidth / 4)
+
+        #expect(screen.contains(placement.panelFrame))
+    }
+
+    @Test func shapeGrowsDownwardForMessageOnNotch() {
+        let placement = Self.notch(on: Self.notchScreen)
+        let compact = OverlayLayout.shapeSize(in: placement, showsMessage: false)
+        let expanded = OverlayLayout.shapeSize(in: placement, showsMessage: true)
+
+        #expect(expanded.height == compact.height + OverlayLayout.notchMessageRowHeight)
+        #expect(expanded.width == compact.width)
+    }
+
+    @Test func shapeFitsInsidePanel() {
+        let placements = [Self.notch(on: Self.notchScreen), Self.resolve(.topCenter, screen: Self.plainScreen)]
+        for placement in placements {
+            for showsMessage in [false, true] {
+                let size = OverlayLayout.shapeSize(in: placement, showsMessage: showsMessage)
+                #expect(size.width <= placement.panelFrame.width)
+                #expect(size.height <= placement.panelFrame.height)
+            }
+        }
+    }
+}

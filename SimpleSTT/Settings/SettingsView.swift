@@ -31,6 +31,11 @@ struct SettingsView: View {
                         Text(key.displayName).tag(key)
                     }
                 }
+                Picker("Overlay position", selection: $settings.overlayPosition) {
+                    ForEach(OverlayPosition.allCases, id: \.self) { position in
+                        Text(position.displayName).tag(position)
+                    }
+                }
             }
         }
         .formStyle(.grouped)

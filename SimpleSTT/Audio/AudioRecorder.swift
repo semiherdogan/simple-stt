@@ -22,11 +22,16 @@ enum AudioRecorderError: LocalizedError {
 final class AudioRecorder: AudioRecording {
     static let targetSampleRate: Double = 16_000
     static let targetChannelCount: AVAudioChannelCount = 1
-    static let tapBufferSize: AVAudioFrameCount = 4_096
+    static let tapBufferSize: AVAudioFrameCount = 1_024
     static let inputBus: AVAudioNodeBus = 0
 
+    private let levelMeter: AudioLevelMeter
     private var engine: AVAudioEngine?
     private var capture: CaptureBuffer?
+
+    init(levelMeter: AudioLevelMeter) {
+        self.levelMeter = levelMeter
+    }
 
     func start() throws {
         cancel()
@@ -48,7 +53,8 @@ final class AudioRecorder: AudioRecording {
             throw AudioRecorderError.converterUnavailable
         }
 
-        let capture = CaptureBuffer(converter: converter, outputFormat: outputFormat)
+        levelMeter.reset()
+        let capture = CaptureBuffer(converter: converter, outputFormat: outputFormat, levelMeter: levelMeter)
         input.installTap(onBus: Self.inputBus, bufferSize: Self.tapBufferSize, format: inputFormat, block: Self.makeTapBlock(capture))
         do {
             try engine.start()
@@ -94,15 +100,18 @@ private final class CaptureBuffer: @unchecked Sendable {
     private struct State {
         var pcm = Data()
         var isFinished = false
+        var windower = LevelWindower()
     }
 
     private let converter: AVAudioConverter
     private let outputFormat: AVAudioFormat
+    private let levelMeter: AudioLevelMeter
     private let state = Mutex(State())
 
-    init(converter: AVAudioConverter, outputFormat: AVAudioFormat) {
+    init(converter: AVAudioConverter, outputFormat: AVAudioFormat, levelMeter: AudioLevelMeter) {
         self.converter = converter
         self.outputFormat = outputFormat
+        self.levelMeter = levelMeter
     }
 
     func convert(_ buffer: AVAudioPCMBuffer) {
@@ -120,6 +129,7 @@ private final class CaptureBuffer: @unchecked Sendable {
                 supplied.next(status)
             }
             append(output, to: &state.pcm)
+            publishLevels(of: output, windower: &state.windower)
         }
     }
 
@@ -146,6 +156,12 @@ private final class CaptureBuffer: @unchecked Sendable {
             state.pcm = Data()
             return result
         }
+    }
+
+    private func publishLevels(of output: AVAudioPCMBuffer, windower: inout LevelWindower) {
+        guard output.frameLength > 0, let samples = output.int16ChannelData else { return }
+        let window = UnsafeBufferPointer(start: samples[0], count: Int(output.frameLength))
+        windower.consume(window) { levelMeter.push($0) }
     }
 
     private func append(_ output: AVAudioPCMBuffer, to pcm: inout Data) {

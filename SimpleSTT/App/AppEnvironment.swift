@@ -14,13 +14,15 @@ final class AppEnvironment {
     let permissions: Permissions
     let coordinator: DictationCoordinator
     private let hotkeyMonitor: HotkeyMonitor
+    private let overlay: OverlayController?
 
     init() {
         let settings = SettingsStore()
         let keychain = KeychainStore()
         let permissions = Permissions()
+        let levelMeter = AudioLevelMeter()
         let coordinator = DictationCoordinator(
-            recorder: AudioRecorder(),
+            recorder: AudioRecorder(levelMeter: levelMeter),
             engineProvider: LiveTranscriptionEngineProvider(settings: settings, keychain: keychain),
             inserter: TextInserter(),
             frontmostApplication: WorkspaceFrontmostApplication(),
@@ -30,9 +32,13 @@ final class AppEnvironment {
             trigger: { settings.pushToTalkKey },
             onAction: { [weak coordinator] action in coordinator?.handle(action) }
         )
-        coordinator.onStateChange = { [weak coordinator, weak hotkeyMonitor] _ in
+        let overlay = Self.isRunningTests
+            ? nil
+            : OverlayController(levelMeter: levelMeter, position: { settings.overlayPosition })
+        coordinator.onStateChange = { [weak coordinator, weak hotkeyMonitor] state in
             guard let coordinator else { return }
             hotkeyMonitor?.setKeyDownObservation(coordinator.isInFlight)
+            overlay?.update(state)
         }
 
         self.settings = settings
@@ -40,6 +46,7 @@ final class AppEnvironment {
         self.permissions = permissions
         self.coordinator = coordinator
         self.hotkeyMonitor = hotkeyMonitor
+        self.overlay = overlay
     }
 
     func bootstrap() {

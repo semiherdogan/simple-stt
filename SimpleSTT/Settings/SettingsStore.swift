@@ -33,9 +33,11 @@ final class SettingsStore {
         static let endpoint = "settings.endpoint"
         static let model = "settings.model"
         static let pushToTalkKey = "settings.pushToTalkKey"
+        static let overlayPosition = "settings.overlayPosition"
     }
 
     static let defaultPushToTalkKey = PushToTalkKey.rightCommand
+    static let defaultOverlayPosition = OverlayPosition.notch
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -51,12 +53,18 @@ final class SettingsStore {
         didSet { defaults.set(pushToTalkKey.rawValue, forKey: DefaultsKey.pushToTalkKey) }
     }
 
+    var overlayPosition: OverlayPosition {
+        didSet { defaults.set(overlayPosition.rawValue, forKey: DefaultsKey.overlayPosition) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         endpoint = defaults.string(forKey: DefaultsKey.endpoint) ?? ""
         model = defaults.string(forKey: DefaultsKey.model) ?? ""
         pushToTalkKey = defaults.string(forKey: DefaultsKey.pushToTalkKey).flatMap(PushToTalkKey.init(rawValue:))
             ?? Self.defaultPushToTalkKey
+        overlayPosition = defaults.string(forKey: DefaultsKey.overlayPosition).flatMap(OverlayPosition.init(rawValue:))
+            ?? Self.defaultOverlayPosition
     }
 
     var resolvedEndpoint: Result<URL, EndpointError> {
