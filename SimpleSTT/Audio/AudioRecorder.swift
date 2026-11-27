@@ -28,6 +28,8 @@ final class AudioRecorder: AudioRecording {
     private let levelMeter: AudioLevelMeter
     private var engine: AVAudioEngine?
     private var capture: CaptureBuffer?
+    private var configurationObserver: (any NSObjectProtocol)?
+    private let interruption = InterruptionRelay()
 
     init(levelMeter: AudioLevelMeter) {
         self.levelMeter = levelMeter
@@ -64,6 +66,11 @@ final class AudioRecorder: AudioRecording {
         }
         self.engine = engine
         self.capture = capture
+        configurationObserver = Self.observeConfigurationChange(of: engine, relay: interruption)
+    }
+
+    func setInterruptionHandler(_ handler: (@Sendable () -> Void)?) {
+        interruption.set(handler)
     }
 
     func stop() throws -> Data {
@@ -80,15 +87,44 @@ final class AudioRecorder: AudioRecording {
     }
 
     private func tearDownEngine() {
+        if let configurationObserver {
+            NotificationCenter.default.removeObserver(configurationObserver)
+            self.configurationObserver = nil
+        }
         guard let engine else { return }
         engine.inputNode.removeTap(onBus: Self.inputBus)
         engine.stop()
         self.engine = nil
     }
 
+    // Registered in a nonisolated static context so the notification block, run on an arbitrary thread, never inherits actor isolation.
+    private nonisolated static func observeConfigurationChange(
+        of engine: AVAudioEngine,
+        relay: InterruptionRelay
+    ) -> any NSObjectProtocol {
+        NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: nil
+        ) { _ in relay.fire() }
+    }
+
     // Built in a nonisolated static context so the realtime tap closure never inherits actor isolation.
     private nonisolated static func makeTapBlock(_ capture: CaptureBuffer) -> AVAudioNodeTapBlock {
         { buffer, _ in capture.convert(buffer) }
+    }
+}
+
+private final class InterruptionRelay: Sendable {
+    private let handler = Mutex<(@Sendable () -> Void)?>(nil)
+
+    func set(_ newHandler: (@Sendable () -> Void)?) {
+        handler.withLock { $0 = newHandler }
+    }
+
+    func fire() {
+        let current = handler.withLock { $0 }
+        current?()
     }
 }
 

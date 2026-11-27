@@ -11,6 +11,7 @@ final class AppEnvironment {
 
     let settings: SettingsStore
     let keychain: KeychainStore
+    let headerStore: CustomHeaderStore
     let permissions: Permissions
     let coordinator: DictationCoordinator
     private let hotkeyMonitor: HotkeyMonitor
@@ -19,12 +20,13 @@ final class AppEnvironment {
     init() {
         let settings = SettingsStore()
         let keychain = KeychainStore()
+        let headerStore = CustomHeaderStore(storage: KeychainStore(account: KeychainStore.customHeadersAccount))
         let permissions = Permissions()
         let levelMeter = AudioLevelMeter()
         let coordinator = DictationCoordinator(
             recorder: AudioRecorder(levelMeter: levelMeter),
-            engineProvider: LiveTranscriptionEngineProvider(settings: settings, keychain: keychain),
-            inserter: TextInserter(),
+            engineProvider: LiveTranscriptionEngineProvider(settings: settings, keychain: keychain, headerStore: headerStore),
+            inserter: TextInserter(restoreEnabled: { settings.restoreClipboard }),
             frontmostApplication: WorkspaceFrontmostApplication(),
             microphone: permissions
         )
@@ -43,6 +45,7 @@ final class AppEnvironment {
 
         self.settings = settings
         self.keychain = keychain
+        self.headerStore = headerStore
         self.permissions = permissions
         self.coordinator = coordinator
         self.hotkeyMonitor = hotkeyMonitor
@@ -62,11 +65,13 @@ final class AppEnvironment {
 final class LiveTranscriptionEngineProvider: TranscriptionEngineProviding {
     private let settings: SettingsStore
     private let keychain: KeychainStore
+    private let headerStore: CustomHeaderStore
     private let session = OpenAICompatibleEngine.makeDefaultSession()
 
-    init(settings: SettingsStore, keychain: KeychainStore) {
+    init(settings: SettingsStore, keychain: KeychainStore, headerStore: CustomHeaderStore) {
         self.settings = settings
         self.keychain = keychain
+        self.headerStore = headerStore
     }
 
     func validateConfiguration() throws {
@@ -75,7 +80,18 @@ final class LiveTranscriptionEngineProvider: TranscriptionEngineProviding {
 
     func makeEngine() throws -> any TranscriptionEngine {
         let (endpoint, model) = try settings.validatedEndpointAndModel()
-        let configuration = OpenAICompatibleEngine.Configuration(endpoint: endpoint, model: model, apiKey: try keychain.read())
+        let headers: [HTTPHeaderField]
+        do {
+            headers = try CustomHeaderValidator.validate(headerStore.load())
+        } catch is CustomHeaderValidationError {
+            throw ConfigurationError.invalidHeaders
+        }
+        let configuration = OpenAICompatibleEngine.Configuration(
+            endpoint: endpoint,
+            model: model,
+            apiKey: try keychain.read(),
+            headers: headers
+        )
         return OpenAICompatibleEngine(configuration: configuration, session: session)
     }
 }

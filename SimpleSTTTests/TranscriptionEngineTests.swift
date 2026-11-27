@@ -10,6 +10,7 @@ struct TranscriptionEngineTests {
         .notFound,
         .rateLimited,
         .providerUnavailable(status: 503),
+        .redirected,
         .unexpectedStatus(418),
         .invalidResponse,
         .emptyTranscription,

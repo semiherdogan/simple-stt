@@ -5,6 +5,7 @@ final class HotkeyMonitor {
     private let trigger: () -> PushToTalkKey
     private let onAction: (PushToTalkGesture.Action) -> Void
     private var gesture = PushToTalkGesture()
+    private var latchedTrigger = LatchedTrigger()
     private var flagsMonitors: [Any] = []
     private var keyDownMonitors: [Any] = []
 
@@ -53,12 +54,13 @@ final class HotkeyMonitor {
     }
 
     private func handle(kind: PushToTalkEventKind, keyCode: Int, flags: UInt64, timestamp: TimeInterval) {
+        let activeTrigger = latchedTrigger.resolve(current: trigger(), gestureIsIdle: gesture.isIdle)
         guard let input = PushToTalkDecoder.decode(
             kind: kind,
             keyCode: keyCode,
             flags: flags,
             timestamp: timestamp,
-            trigger: trigger()
+            trigger: activeTrigger
         ),
             let action = gesture.handle(input)
         else { return }

@@ -5,6 +5,19 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
         let endpoint: URL
         let model: String
         let apiKey: String?
+        var headers: [HTTPHeaderField] = []
+    }
+
+    // A redirected POST turns into a GET and would forward credentials to another host, so 3xx is delivered as is.
+    final class RedirectBlocker: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest
+        ) async -> URLRequest? {
+            nil
+        }
     }
 
     // Request timeout bounds idle time without data; resource timeout bounds uploading and transcribing a long recording.
@@ -20,6 +33,7 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
 
     private enum Status {
         static let successRange = 200..<300
+        static let redirectRange = 300..<400
         static let unauthorized = 401
         static let forbidden = 403
         static let notFound = 404
@@ -38,6 +52,7 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
 
     private let configuration: Configuration
     private let session: URLSession
+    private let redirectBlocker = RedirectBlocker()
 
     init(configuration: Configuration, session: URLSession = OpenAICompatibleEngine.makeDefaultSession()) {
         self.configuration = configuration
@@ -58,7 +73,7 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: urlRequest)
+            (data, response) = try await session.data(for: urlRequest, delegate: redirectBlocker)
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as URLError {
@@ -93,6 +108,9 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
         if let key = configuration.apiKey, !key.isEmpty {
             urlRequest.setValue(HTTP.bearerPrefix + key, forHTTPHeaderField: HTTP.authorizationHeader)
         }
+        for header in configuration.headers where urlRequest.value(forHTTPHeaderField: header.name) == nil {
+            urlRequest.setValue(header.value, forHTTPHeaderField: header.name)
+        }
         urlRequest.httpBody = form.body
         return urlRequest
     }
@@ -101,6 +119,8 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
         switch status {
         case Status.successRange:
             return
+        case Status.redirectRange:
+            throw TranscriptionError.redirected
         case Status.unauthorized, Status.forbidden:
             throw TranscriptionError.authenticationFailed(status: status)
         case Status.notFound:

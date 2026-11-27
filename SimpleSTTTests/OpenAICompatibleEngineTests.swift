@@ -7,6 +7,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         case respond(status: Int, body: Data)
         case fail(URLError.Code)
         case hang
+        case redirect(status: Int, to: URL)
     }
 
     struct Captured: Sendable {
@@ -19,12 +20,18 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var behavior: Behavior = .hang
     nonisolated(unsafe) private static var captured: Captured?
+    nonisolated(unsafe) private static var hostCounts: [String: Int] = [:]
 
     static func configure(_ behavior: Behavior) {
         lock.withLock {
             self.behavior = behavior
             captured = nil
+            hostCounts = [:]
         }
+    }
+
+    static func requestCount(forHost host: String) -> Int {
+        lock.withLock { hostCounts[host, default: 0] }
     }
 
     static var lastRequest: Captured? { lock.withLock { captured } }
@@ -35,6 +42,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let body = Self.readBody(request)
         let current = Self.lock.withLock {
+            Self.hostCounts[request.url?.host() ?? "", default: 0] += 1
             Self.captured = Captured(
                 method: request.httpMethod,
                 url: request.url,
@@ -53,6 +61,17 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(code))
         case .hang:
             break
+        case .redirect(let status, let target):
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: status,
+                httpVersion: nil,
+                headerFields: ["Location": target.absoluteString]
+            )!
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
+            // A declined redirect makes the real loader deliver the 3xx response itself.
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
         }
     }
 
@@ -82,11 +101,11 @@ struct OpenAICompatibleEngineTests {
     private static let model = "test-model"
     private static let request = TranscriptionRequest(audio: Data("AUDIO".utf8), filename: "a.wav", mimeType: "audio/wav")
 
-    private func makeEngine(apiKey: String? = apiKey) -> OpenAICompatibleEngine {
+    private func makeEngine(apiKey: String? = apiKey, headers: [HTTPHeaderField] = []) -> OpenAICompatibleEngine {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubURLProtocol.self]
         return OpenAICompatibleEngine(
-            configuration: .init(endpoint: Self.endpoint, model: Self.model, apiKey: apiKey),
+            configuration: .init(endpoint: Self.endpoint, model: Self.model, apiKey: apiKey, headers: headers),
             session: URLSession(configuration: configuration)
         )
     }
@@ -129,6 +148,71 @@ struct OpenAICompatibleEngineTests {
         #expect(captured.headers["Authorization"] == nil)
     }
 
+    @Test func sendsCustomHeaders() async throws {
+        StubURLProtocol.configure(.respond(status: 200, body: json("hello")))
+        let headers = [
+            HTTPHeaderField(name: "X-Example-Id", value: "fake-id"),
+            HTTPHeaderField(name: "X-Example-Token", value: "fake-token"),
+        ]
+        _ = try await makeEngine(headers: headers).transcribe(Self.request)
+
+        let captured = try #require(StubURLProtocol.lastRequest)
+        #expect(captured.headers["X-Example-Id"] == "fake-id")
+        #expect(captured.headers["X-Example-Token"] == "fake-token")
+        #expect(captured.headers["Authorization"] == "Bearer \(Self.apiKey)")
+    }
+
+    @Test func customHeaderDoesNotOverrideEngineHeaders() async throws {
+        StubURLProtocol.configure(.respond(status: 200, body: json("hello")))
+        let headers = [
+            HTTPHeaderField(name: "authorization", value: "fake-override"),
+            HTTPHeaderField(name: "CONTENT-TYPE", value: "text/plain"),
+        ]
+        _ = try await makeEngine(headers: headers).transcribe(Self.request)
+
+        let captured = try #require(StubURLProtocol.lastRequest)
+        #expect(captured.headers["Authorization"] == "Bearer \(Self.apiKey)")
+        #expect(captured.headers["Content-Type"]?.hasPrefix("multipart/form-data; boundary=") == true)
+        #expect(!captured.headers.values.contains("fake-override"))
+        #expect(!captured.headers.values.contains("text/plain"))
+    }
+
+    @Test func redirectBlockerRefusesRedirects() async throws {
+        let blocker = OpenAICompatibleEngine.RedirectBlocker()
+        let session = URLSession(configuration: .ephemeral)
+        let task = session.dataTask(with: Self.endpoint)
+        let target = URL(string: "https://login.example.com/")!
+        let response = try #require(HTTPURLResponse(
+            url: Self.endpoint,
+            statusCode: 302,
+            httpVersion: nil,
+            headerFields: ["Location": target.absoluteString]
+        ))
+        let redirected = await blocker.urlSession(
+            session,
+            task: task,
+            willPerformHTTPRedirection: response,
+            newRequest: URLRequest(url: target)
+        )
+        #expect(redirected == nil)
+        session.invalidateAndCancel()
+    }
+
+    @Test(arguments: [302, 307])
+    func redirectIsRefusedWithoutResendingToTarget(status: Int) async throws {
+        let target = try #require(URL(string: "https://login.example.net/v1/audio/transcriptions"))
+        let targetHost = try #require(target.host())
+        let sourceHost = try #require(Self.endpoint.host())
+        StubURLProtocol.configure(.redirect(status: status, to: target))
+        let headers = [HTTPHeaderField(name: "X-Example-Token", value: "fake-token")]
+
+        await #expect(throws: TranscriptionError.redirected) {
+            try await makeEngine(headers: headers).transcribe(Self.request)
+        }
+        #expect(StubURLProtocol.requestCount(forHost: sourceHost) == 1)
+        #expect(StubURLProtocol.requestCount(forHost: targetHost) == 0)
+    }
+
     @Test func parsesAndTrimsText() async throws {
         StubURLProtocol.configure(.respond(status: 200, body: json("  hello world \\n")))
         let result = try await makeEngine().transcribe(Self.request)
@@ -142,6 +226,9 @@ struct OpenAICompatibleEngineTests {
         (429, TranscriptionError.rateLimited),
         (500, TranscriptionError.providerUnavailable(status: 500)),
         (503, TranscriptionError.providerUnavailable(status: 503)),
+        (301, TranscriptionError.redirected),
+        (302, TranscriptionError.redirected),
+        (307, TranscriptionError.redirected),
         (400, TranscriptionError.unexpectedStatus(400)),
         (418, TranscriptionError.unexpectedStatus(418)),
     ])

@@ -26,6 +26,8 @@ struct PushToTalkGesture: Sendable, Equatable {
 
     init() {}
 
+    var isIdle: Bool { phase == .idle }
+
     mutating func handle(_ input: Input) -> Action? {
         switch (phase, input) {
         case (.idle, .triggerPressed(let time)):

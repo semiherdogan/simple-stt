@@ -4,6 +4,7 @@ import Observation
 enum ConfigurationError: LocalizedError {
     case invalidEndpoint
     case missingModel
+    case invalidHeaders
 
     var errorDescription: String? {
         switch self {
@@ -11,6 +12,8 @@ enum ConfigurationError: LocalizedError {
             "The endpoint is missing or invalid. Open Settings to configure it."
         case .missingModel:
             "No model is set. Open Settings to configure it."
+        case .invalidHeaders:
+            "The custom headers are invalid. Open Settings to fix them."
         }
     }
 }
@@ -34,10 +37,12 @@ final class SettingsStore {
         static let model = "settings.model"
         static let pushToTalkKey = "settings.pushToTalkKey"
         static let overlayPosition = "settings.overlayPosition"
+        static let restoreClipboard = "settings.restoreClipboard"
     }
 
     static let defaultPushToTalkKey = PushToTalkKey.rightCommand
     static let defaultOverlayPosition = OverlayPosition.notch
+    nonisolated static let defaultRestoreClipboard = true
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -57,6 +62,10 @@ final class SettingsStore {
         didSet { defaults.set(overlayPosition.rawValue, forKey: DefaultsKey.overlayPosition) }
     }
 
+    var restoreClipboard: Bool {
+        didSet { defaults.set(restoreClipboard, forKey: DefaultsKey.restoreClipboard) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         endpoint = defaults.string(forKey: DefaultsKey.endpoint) ?? ""
@@ -65,6 +74,8 @@ final class SettingsStore {
             ?? Self.defaultPushToTalkKey
         overlayPosition = defaults.string(forKey: DefaultsKey.overlayPosition).flatMap(OverlayPosition.init(rawValue:))
             ?? Self.defaultOverlayPosition
+        restoreClipboard = defaults.object(forKey: DefaultsKey.restoreClipboard) as? Bool
+            ?? Self.defaultRestoreClipboard
     }
 
     var resolvedEndpoint: Result<URL, EndpointError> {

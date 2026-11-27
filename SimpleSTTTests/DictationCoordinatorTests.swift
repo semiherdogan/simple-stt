@@ -8,6 +8,11 @@ private final class FakeRecorder: AudioRecording {
     var startCount = 0
     var stopCount = 0
     var cancelCount = 0
+    private(set) var interruptionHandler: (@Sendable () -> Void)?
+
+    func setInterruptionHandler(_ handler: (@Sendable () -> Void)?) {
+        interruptionHandler = handler
+    }
 
     func start() throws {
         startCount += 1
@@ -344,6 +349,46 @@ struct DictationCoordinatorTests {
 
         sleeper.fire(resetDelay)
         await waitUntil { coordinator.state == .idle }
+    }
+
+    @Test func interruptionWhileRecordingFailsAndCancelsRecorder() async {
+        let engine = FakeEngine(.succeed(Self.transcript))
+        let (coordinator, _) = makeCoordinator(engine: engine)
+        coordinator.handle(.start)
+
+        recorder.interruptionHandler?()
+        await waitUntil { coordinator.state != .recording }
+
+        #expect(coordinator.state == .failed(message: DictationError.microphoneChanged.localizedDescription))
+        #expect(recorder.cancelCount == 1)
+        #expect(recorder.stopCount == 0)
+        #expect(await engine.callCount == 0)
+    }
+
+    @Test func interruptionWhileProcessingIsIgnored() async {
+        let engine = FakeEngine(.gated(Self.transcript))
+        let (coordinator, _) = makeCoordinator(engine: engine)
+        coordinator.handle(.start)
+        coordinator.handle(.finish)
+        await waitUntil { await engine.callCount == 1 }
+
+        recorder.interruptionHandler?()
+        for _ in 0..<Self.maxYields { await Task.yield() }
+
+        #expect(coordinator.state == .processing)
+        #expect(recorder.cancelCount == 0)
+        await engine.release()
+        await waitUntil { coordinator.state == .completed(.inserted) }
+    }
+
+    @Test func interruptionWhileIdleIsIgnored() async {
+        let (coordinator, _) = makeCoordinator()
+
+        recorder.interruptionHandler?()
+        for _ in 0..<Self.maxYields { await Task.yield() }
+
+        #expect(coordinator.state == .idle)
+        #expect(recorder.cancelCount == 0)
     }
 
     @Test func safetyCapFinishesRecording() async {

@@ -5,6 +5,7 @@ struct SettingsView: View {
 
     @Bindable var settings: SettingsStore
     let keychain: KeychainStore
+    let headerStore: CustomHeaderStore
 
     @State private var apiKey = ""
     // nil until the Keychain read succeeds, so a failed read never overwrites the stored key.
@@ -25,6 +26,7 @@ struct SettingsView: View {
                         .foregroundStyle(.red)
                 }
             }
+            CustomHeadersSection(store: headerStore)
             Section {
                 Picker("Push-to-talk key", selection: $settings.pushToTalkKey) {
                     ForEach(PushToTalkKey.allCases, id: \.self) { key in
@@ -36,6 +38,7 @@ struct SettingsView: View {
                         Text(position.displayName).tag(position)
                     }
                 }
+                Toggle("Restore clipboard after pasting", isOn: $settings.restoreClipboard)
             }
         }
         .formStyle(.grouped)

@@ -17,6 +17,7 @@ enum KeychainError: LocalizedError {
 
 struct KeychainStore: Sendable {
     static let apiKeyAccount = "api-key"
+    static let customHeadersAccount = "custom-headers"
     static let fallbackService = "SimpleSTT"
 
     private let service: String

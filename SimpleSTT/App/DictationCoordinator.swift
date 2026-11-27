@@ -5,6 +5,7 @@ protocol AudioRecording: AnyObject {
     func start() throws
     func stop() throws -> Data
     func cancel()
+    func setInterruptionHandler(_ handler: (@Sendable () -> Void)?)
 }
 
 @MainActor
@@ -30,9 +31,12 @@ protocol MicrophoneAuthorizationProviding: AnyObject {
 
 enum DictationError: LocalizedError {
     case microphoneNotAuthorized
+    case microphoneChanged
 
     var errorDescription: String? {
         switch self {
+        case .microphoneChanged:
+            "The microphone changed during recording. Try again."
         case .microphoneNotAuthorized:
             "Microphone access is not granted. Allow SimpleSTT in System Settings, Privacy & Security, Microphone."
         }
@@ -99,6 +103,20 @@ final class DictationCoordinator {
         self.microphone = microphone
         self.delays = delays
         self.sleep = sleep
+        recorder.setInterruptionHandler(Self.makeInterruptionHandler(for: self))
+    }
+
+    // Built in a nonisolated static context so the handler, called on an arbitrary thread, is not main-actor isolated.
+    private nonisolated static func makeInterruptionHandler(for coordinator: DictationCoordinator) -> @Sendable () -> Void {
+        { [weak coordinator] in
+            guard let coordinator else { return }
+            Task { @MainActor in coordinator.recorderWasInterrupted() }
+        }
+    }
+
+    private func recorderWasInterrupted() {
+        guard state == .recording else { return }
+        fail(with: DictationError.microphoneChanged)
     }
 
     var isInFlight: Bool {
