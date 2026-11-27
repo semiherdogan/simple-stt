@@ -41,7 +41,6 @@ struct TextInserterTests {
     }
 
     private func makeInserter(
-        restore: Bool = true,
         trusted: Bool = true,
         pasteSucceeds: Bool = true
     ) -> TextInserter {
@@ -51,7 +50,6 @@ struct TextInserterTests {
             pasteboard: pasteboard,
             postPaste: { counter.value += 1; return pasteSucceeds },
             isAccessibilityTrusted: { trusted },
-            restoreEnabled: { restore },
             sleep: { _ in await sleeper.sleep() }
         )
     }
@@ -113,20 +111,6 @@ struct TextInserterTests {
         await settle()
 
         #expect(pasteboard.string(forType: .string) == Self.foreignText)
-    }
-
-    @Test func disabledSettingNeitherRestoresNorMarks() async throws {
-        defer { pasteboard.releaseGlobally() }
-        seedMultiTypeClipboard()
-        let inserter = makeInserter(restore: false)
-
-        let outcome = try inserter.insert(Self.transcript, pasteAllowed: true)
-        #expect(outcome == .inserted)
-        #expect(pasteboard.types?.contains(TextInserter.transientType) == false)
-
-        await settle()
-        #expect(sleeper.pendingCount == 0)
-        #expect(pasteboard.string(forType: .string) == Self.transcript)
     }
 
     @Test func pasteNotAllowedKeepsTranscription() async throws {

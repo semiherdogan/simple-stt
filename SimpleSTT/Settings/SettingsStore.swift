@@ -38,12 +38,10 @@ final class SettingsStore {
         static let prompt = "settings.prompt"
         static let pushToTalkKey = "settings.pushToTalkKey"
         static let overlayPosition = "settings.overlayPosition"
-        static let restoreClipboard = "settings.restoreClipboard"
     }
 
     static let defaultPushToTalkKey = PushToTalkKey.rightCommand
     static let defaultOverlayPosition = OverlayPosition.notch
-    nonisolated static let defaultRestoreClipboard = true
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -67,10 +65,6 @@ final class SettingsStore {
         didSet { defaults.set(overlayPosition.rawValue, forKey: DefaultsKey.overlayPosition) }
     }
 
-    var restoreClipboard: Bool {
-        didSet { defaults.set(restoreClipboard, forKey: DefaultsKey.restoreClipboard) }
-    }
-
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         endpoint = defaults.string(forKey: DefaultsKey.endpoint) ?? ""
@@ -80,8 +74,6 @@ final class SettingsStore {
             ?? Self.defaultPushToTalkKey
         overlayPosition = defaults.string(forKey: DefaultsKey.overlayPosition).flatMap(OverlayPosition.init(rawValue:))
             ?? Self.defaultOverlayPosition
-        restoreClipboard = defaults.object(forKey: DefaultsKey.restoreClipboard) as? Bool
-            ?? Self.defaultRestoreClipboard
     }
 
     var resolvedEndpoint: Result<URL, EndpointError> {

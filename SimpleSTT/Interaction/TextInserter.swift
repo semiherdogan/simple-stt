@@ -34,7 +34,6 @@ final class TextInserter: TextInserting {
     private let pasteboard: NSPasteboard
     private let postPaste: () -> Bool
     private let isAccessibilityTrusted: () -> Bool
-    private let restoreEnabled: () -> Bool
     private let sleep: Sleep
 
     private var pending: PendingRestore?
@@ -44,40 +43,35 @@ final class TextInserter: TextInserting {
         pasteboard: NSPasteboard = .general,
         postPaste: @escaping () -> Bool = TextInserter.postPasteShortcut,
         isAccessibilityTrusted: @escaping () -> Bool = { AXIsProcessTrusted() },
-        restoreEnabled: @escaping () -> Bool = { SettingsStore.defaultRestoreClipboard },
         sleep: @escaping Sleep = { try? await Task.sleep(for: $0) }
     ) {
         self.pasteboard = pasteboard
         self.postPaste = postPaste
         self.isAccessibilityTrusted = isAccessibilityTrusted
-        self.restoreEnabled = restoreEnabled
         self.sleep = sleep
     }
 
     func insert(_ text: String, pasteAllowed: Bool) throws -> RecordingOutcome {
         let willPaste = pasteAllowed && isAccessibilityTrusted()
-        let willRestore = willPaste && restoreEnabled()
 
         // Our previous write still on the clipboard means the earlier snapshot holds the user's real contents.
         let carriedOver = takePendingSnapshot()
-        let snapshot = willRestore ? (carriedOver ?? captureSnapshot()) : nil
-
-        try write(text, transient: willRestore)
-        let ownChangeCount = pasteboard.changeCount
 
         guard willPaste else {
+            try write(text, transient: false)
             return .copiedToClipboard
         }
+
+        let snapshot = carriedOver ?? captureSnapshot()
+        try write(text, transient: true)
+        let ownChangeCount = pasteboard.changeCount
+
         guard postPaste() else {
             // The text is now the user's only copy, so it must not stay marked as transient.
-            if willRestore {
-                try write(text, transient: false)
-            }
+            try write(text, transient: false)
             return .copiedToClipboard
         }
-        if let snapshot {
-            scheduleRestore(PendingRestore(items: snapshot, changeCount: ownChangeCount))
-        }
+        scheduleRestore(PendingRestore(items: snapshot, changeCount: ownChangeCount))
         return .inserted
     }
 

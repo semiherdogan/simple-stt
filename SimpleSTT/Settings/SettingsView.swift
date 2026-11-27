@@ -13,6 +13,7 @@ struct SettingsView: View {
     // nil until the Keychain read succeeds, so a failed read never overwrites the stored key.
     @State private var storedAPIKey: String?
     @State private var keychainError: String?
+    @State private var launchAtLogin = LaunchAtLoginModel()
 
     var body: some View {
         Form {
@@ -40,17 +41,33 @@ struct SettingsView: View {
                         Text(key.displayName).tag(key)
                     }
                 }
+                Toggle("Launch at login", isOn: Binding(
+                    get: { launchAtLogin.isRegistered },
+                    set: { launchAtLogin.setEnabled($0) }
+                ))
+                if let approvalHint = launchAtLogin.approvalHint {
+                    Text(approvalHint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let launchError = launchAtLogin.errorMessage {
+                    Text(launchError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
                 Picker("Overlay position", selection: $settings.overlayPosition) {
                     ForEach(OverlayPosition.allCases, id: \.self) { position in
                         Text(position.displayName).tag(position)
                     }
                 }
-                Toggle("Restore clipboard after pasting", isOn: $settings.restoreClipboard)
             }
         }
         .formStyle(.grouped)
         .frame(width: Self.formWidth)
-        .onAppear(perform: loadAPIKey)
+        .onAppear {
+            loadAPIKey()
+            launchAtLogin.reload()
+        }
     }
 
     @ViewBuilder

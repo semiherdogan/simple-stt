@@ -34,20 +34,6 @@ struct SettingsStoreTests {
         }
     }
 
-    @Test func restoreClipboardDefaultsToTrue() {
-        withIsolatedDefaults { defaults, _ in
-            #expect(SettingsStore(defaults: defaults).restoreClipboard)
-        }
-    }
-
-    @Test func restoreClipboardPersists() {
-        withIsolatedDefaults { defaults, _ in
-            SettingsStore(defaults: defaults).restoreClipboard = false
-            #expect(defaults.object(forKey: SettingsStore.DefaultsKey.restoreClipboard) as? Bool == false)
-            #expect(!SettingsStore(defaults: defaults).restoreClipboard)
-        }
-    }
-
     @Test func promptDefaultsToEmpty() {
         withIsolatedDefaults { defaults, _ in
             let store = SettingsStore(defaults: defaults)

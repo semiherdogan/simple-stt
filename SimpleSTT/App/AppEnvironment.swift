@@ -26,7 +26,7 @@ final class AppEnvironment {
         let coordinator = DictationCoordinator(
             recorder: AudioRecorder(levelMeter: levelMeter),
             engineProvider: LiveTranscriptionEngineProvider(settings: settings, keychain: keychain, headerStore: headerStore),
-            inserter: TextInserter(restoreEnabled: { settings.restoreClipboard }),
+            inserter: TextInserter(),
             frontmostApplication: WorkspaceFrontmostApplication(),
             microphone: permissions
         )
