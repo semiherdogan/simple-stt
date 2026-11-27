@@ -40,13 +40,13 @@ final class SettingsStore {
         static let shortcuts = "settings.shortcuts"
         static let overlayPosition = "settings.overlayPosition"
         static let engineKind = "settings.engineKind"
-        static let dictationLanguage = "settings.dictationLanguage"
+        // Pre-per-shortcut global language setting, read only to migrate into shortcuts.
+        static let legacyDictationLanguage = "settings.dictationLanguage"
     }
 
     static let defaultShortcutKey = ModifierKey.rightCommand
     static let defaultOverlayPosition = OverlayPosition.notch
     static let defaultEngineKind = TranscriptionEngineKind.openAICompatible
-    static let defaultDictationLanguage = AppleDictationEngine.systemLanguage
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -73,11 +73,6 @@ final class SettingsStore {
         didSet { defaults.set(engineKind.rawValue, forKey: DefaultsKey.engineKind) }
     }
 
-    // A locale identifier; the system language marker means "follow the system".
-    var dictationLanguage: String {
-        didSet { defaults.set(dictationLanguage, forKey: DefaultsKey.dictationLanguage) }
-    }
-
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         endpoint = defaults.string(forKey: DefaultsKey.endpoint) ?? ""
@@ -87,17 +82,36 @@ final class SettingsStore {
             ?? Self.defaultOverlayPosition
         engineKind = defaults.string(forKey: DefaultsKey.engineKind).flatMap(TranscriptionEngineKind.init(rawValue:))
             ?? Self.defaultEngineKind
-        dictationLanguage = defaults.string(forKey: DefaultsKey.dictationLanguage) ?? Self.defaultDictationLanguage
+    }
+
+    func fillUnsetLanguages(with suggestion: String?) {
+        let updated = Self.fillingUnsetLanguages(in: shortcuts, with: suggestion)
+        guard updated != shortcuts else { return }
+        shortcuts = updated
+    }
+
+    private static func fillingUnsetLanguages(in bindings: [ShortcutBinding], with language: String?) -> [ShortcutBinding] {
+        guard let language, !language.isEmpty else { return bindings }
+        return bindings.map { binding in
+            var updated = binding
+            if updated.language == ShortcutBinding.unsetLanguage {
+                updated.language = language
+            }
+            return updated
+        }
     }
 
     private static func loadShortcuts(from defaults: UserDefaults) -> [ShortcutBinding] {
+        let base: [ShortcutBinding]
         if let data = defaults.data(forKey: DefaultsKey.shortcuts),
            let stored = try? JSONDecoder().decode([ShortcutBinding].self, from: data),
            stored.contains(where: { !$0.keys.isEmpty }) {
-            return stored
+            base = stored
+        } else {
+            let legacyKey = defaults.string(forKey: DefaultsKey.legacyPushToTalkKey).flatMap(ModifierKey.init(rawValue:))
+            base = [ShortcutBinding(keys: [legacyKey ?? defaultShortcutKey])]
         }
-        let legacyKey = defaults.string(forKey: DefaultsKey.legacyPushToTalkKey).flatMap(ModifierKey.init(rawValue:))
-        return [ShortcutBinding(keys: [legacyKey ?? defaultShortcutKey])]
+        return fillingUnsetLanguages(in: base, with: defaults.string(forKey: DefaultsKey.legacyDictationLanguage))
     }
 
     var resolvedEndpoint: Result<URL, EndpointError> {

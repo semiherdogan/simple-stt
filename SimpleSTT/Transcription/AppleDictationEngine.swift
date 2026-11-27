@@ -3,8 +3,6 @@ import Foundation
 import Speech
 
 struct AppleDictationEngine: TranscriptionEngine {
-    static let systemLanguage = ""
-    static let fallbackLocaleIdentifier = "en_US"
     static let channelCount: AVAudioChannelCount = 1
     static let sampleFormat = AVAudioCommonFormat.pcmFormatInt16
     static let bytesPerSample = MemoryLayout<Int16>.size
@@ -22,6 +20,10 @@ struct AppleDictationEngine: TranscriptionEngine {
         await DictationTranscriber.installedLocales
     }
 
+    static func systemEquivalentLocale() async -> Locale? {
+        await DictationTranscriber.supportedLocale(equivalentTo: .current)
+    }
+
     // BCP 47 form so "en-US" and "en_US" compare equal; Locale equality treats them as different.
     static func isInstalled(_ locale: Locale, in installed: [Locale]) -> Bool {
         let identifier = locale.identifier(.bcp47)
@@ -30,7 +32,7 @@ struct AppleDictationEngine: TranscriptionEngine {
 
     func transcribe(_ request: TranscriptionRequest) async throws -> TranscriptionResult {
         let started = Date()
-        guard let locale = await resolveLocale() else { throw TranscriptionError.languageUnsupported }
+        guard let locale = try await resolveLocale() else { throw TranscriptionError.languageUnsupported }
         // A supported but not installed locale fails later in analysis with an unrelated audio format error.
         guard Self.isInstalled(locale, in: await Self.installedLocales()) else {
             throw TranscriptionError.languageNotInstalled
@@ -73,12 +75,17 @@ struct AppleDictationEngine: TranscriptionEngine {
         return buffer
     }
 
-    private func resolveLocale() async -> Locale? {
-        guard languageIdentifier != Self.systemLanguage else {
-            return await DictationTranscriber.supportedLocale(equivalentTo: .current)
-                ?? Locale(identifier: Self.fallbackLocaleIdentifier)
+    private func resolveLocale() async throws -> Locale? {
+        let identifier: String
+        if languageIdentifier == ShortcutBinding.unsetLanguage {
+            guard let suggested = await LanguageOption.suggested() else {
+                throw TranscriptionError.languageNotInstalled
+            }
+            identifier = suggested
+        } else {
+            identifier = languageIdentifier
         }
-        return await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: languageIdentifier))
+        return await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: identifier))
     }
 
     private static func analyze(_ buffer: AVAudioPCMBuffer, locale: Locale) async throws -> String {

@@ -16,11 +16,41 @@ struct LanguageOption: Hashable, Sendable {
             .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
+    static func suggested() async -> String? {
+        async let equivalent = AppleDictationEngine.systemEquivalentLocale()
+        async let installed = AppleDictationEngine.installedLocales()
+        return suggested(
+            systemEquivalent: await equivalent?.identifier,
+            preferred: Locale.preferredLanguages,
+            installed: await installed.map(\.identifier)
+        )
+    }
+
+    static func suggested(systemEquivalent: String?, preferred: [String], installed: [String]) -> String? {
+        let sortedInstalled = installed.sorted()
+        guard !sortedInstalled.isEmpty else { return nil }
+        if let systemEquivalent {
+            let target = Locale(identifier: systemEquivalent).identifier(.bcp47)
+            if let match = sortedInstalled.first(where: { Locale(identifier: $0).identifier(.bcp47) == target }) {
+                return match
+            }
+        }
+        let installedByCode = sortedInstalled.map { ($0, Locale(identifier: $0).language.languageCode?.identifier) }
+        for preferredIdentifier in preferred {
+            guard let code = Locale(identifier: preferredIdentifier).language.languageCode?.identifier else { continue }
+            if let match = installedByCode.first(where: { $0.1 == code })?.0 {
+                return match
+            }
+        }
+        return sortedInstalled.first
+    }
+
     // A stored identifier missing from the list stays visible instead of the picker silently showing nothing.
     // nil options means the installed list is still loading, so nothing is flagged as not installed yet.
-    static func displayed(_ options: [LanguageOption]?, selected: String, defaultMarker: String) -> [LanguageOption] {
+    static func displayed(_ options: [LanguageOption]?, selected: String) -> [LanguageOption] {
         let loaded = options ?? []
-        guard selected != defaultMarker, !loaded.contains(where: { $0.identifier == selected }) else { return loaded }
+        guard selected != ShortcutBinding.unsetLanguage,
+              !loaded.contains(where: { $0.identifier == selected }) else { return loaded }
         let name = label(for: selected)
         return loaded + [LanguageOption(identifier: selected, label: options == nil ? name : name + notInstalledSuffix)]
     }

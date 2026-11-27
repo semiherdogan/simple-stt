@@ -55,26 +55,75 @@ struct SettingsStoreTests {
         }
     }
 
-    @Test func dictationLanguageDefaultsToEmpty() {
-        withIsolatedDefaults { defaults, _ in
-            #expect(SettingsStore(defaults: defaults).dictationLanguage.isEmpty)
-        }
-    }
-
-    @Test func dictationLanguagePersists() {
-        withIsolatedDefaults { defaults, _ in
-            SettingsStore(defaults: defaults).dictationLanguage = "tr_TR"
-            #expect(defaults.string(forKey: SettingsStore.DefaultsKey.dictationLanguage) == "tr_TR")
-            #expect(SettingsStore(defaults: defaults).dictationLanguage == "tr_TR")
-        }
-    }
-
-    @Test func shortcutsDefaultToRightCommandWithDefaultLanguage() {
+    @Test func shortcutsDefaultToRightCommandWithUnsetLanguage() {
         withIsolatedDefaults { defaults, _ in
             let shortcuts = SettingsStore(defaults: defaults).shortcuts
             #expect(shortcuts.count == 1)
             #expect(shortcuts.first?.keys == [.rightCommand])
-            #expect(shortcuts.first?.language == ShortcutBinding.defaultLanguage)
+            #expect(shortcuts.first?.language == ShortcutBinding.unsetLanguage)
+        }
+    }
+
+    @Test func unsetBindingMigratesFromLegacyDictationLanguage() throws {
+        try withIsolatedDefaults { defaults, _ in
+            let stored = [ShortcutBinding(keys: [.rightCommand]), ShortcutBinding(keys: [.rightOption], language: "en_US")]
+            defaults.set(try JSONEncoder().encode(stored), forKey: SettingsStore.DefaultsKey.shortcuts)
+            defaults.set("tr_TR", forKey: SettingsStore.DefaultsKey.legacyDictationLanguage)
+
+            let shortcuts = SettingsStore(defaults: defaults).shortcuts
+
+            #expect(shortcuts.map(\.language) == ["tr_TR", "en_US"])
+        }
+    }
+
+    @Test func emptyLegacyDictationLanguageLeavesBindingUnset() throws {
+        try withIsolatedDefaults { defaults, _ in
+            let stored = [ShortcutBinding(keys: [.rightCommand])]
+            defaults.set(try JSONEncoder().encode(stored), forKey: SettingsStore.DefaultsKey.shortcuts)
+            defaults.set("", forKey: SettingsStore.DefaultsKey.legacyDictationLanguage)
+
+            let shortcuts = SettingsStore(defaults: defaults).shortcuts
+
+            #expect(shortcuts.map(\.language) == [ShortcutBinding.unsetLanguage])
+        }
+    }
+
+    @Test func fillUnsetLanguagesFillsOnlyUnsetRows() {
+        withIsolatedDefaults { defaults, _ in
+            let store = SettingsStore(defaults: defaults)
+            store.shortcuts = [
+                ShortcutBinding(keys: [.rightCommand]),
+                ShortcutBinding(keys: [.rightOption], language: "tr_TR"),
+            ]
+
+            store.fillUnsetLanguages(with: "en_US")
+
+            #expect(store.shortcuts.map(\.language) == ["en_US", "tr_TR"])
+        }
+    }
+
+    @Test func fillUnsetLanguagesWithNilChangesNothing() {
+        withIsolatedDefaults { defaults, _ in
+            let store = SettingsStore(defaults: defaults)
+            store.shortcuts = [ShortcutBinding(keys: [.rightCommand])]
+
+            store.fillUnsetLanguages(with: nil)
+
+            #expect(store.shortcuts.map(\.language) == [ShortcutBinding.unsetLanguage])
+        }
+    }
+
+    @Test func fillUnsetLanguagesWithEmptySuggestionChangesNothing() {
+        withIsolatedDefaults { defaults, _ in
+            let store = SettingsStore(defaults: defaults)
+            store.shortcuts = [
+                ShortcutBinding(keys: [.rightCommand]),
+                ShortcutBinding(keys: [.rightOption], language: "tr_TR"),
+            ]
+
+            store.fillUnsetLanguages(with: "")
+
+            #expect(store.shortcuts.map(\.language) == [ShortcutBinding.unsetLanguage, "tr_TR"])
         }
     }
 
@@ -84,7 +133,7 @@ struct SettingsStoreTests {
             defaults.set(key.rawValue, forKey: SettingsStore.DefaultsKey.legacyPushToTalkKey)
             let shortcuts = SettingsStore(defaults: defaults).shortcuts
             #expect(shortcuts.map(\.keys) == [[key]])
-            #expect(shortcuts.first?.language == ShortcutBinding.defaultLanguage)
+            #expect(shortcuts.first?.language == ShortcutBinding.unsetLanguage)
         }
     }
 
@@ -122,7 +171,7 @@ struct SettingsStoreTests {
             defaults.set(Data("not json".utf8), forKey: SettingsStore.DefaultsKey.shortcuts)
             let shortcuts = SettingsStore(defaults: defaults).shortcuts
             #expect(shortcuts.map(\.keys) == [[.rightCommand]])
-            #expect(shortcuts.first?.language == ShortcutBinding.defaultLanguage)
+            #expect(shortcuts.first?.language == ShortcutBinding.unsetLanguage)
         }
     }
 
@@ -132,7 +181,7 @@ struct SettingsStoreTests {
             defaults.set(data, forKey: SettingsStore.DefaultsKey.shortcuts)
             let shortcuts = SettingsStore(defaults: defaults).shortcuts
             #expect(shortcuts.map(\.keys) == [[.rightCommand]])
-            #expect(shortcuts.first?.language == ShortcutBinding.defaultLanguage)
+            #expect(shortcuts.first?.language == ShortcutBinding.unsetLanguage)
         }
     }
 
@@ -142,7 +191,7 @@ struct SettingsStoreTests {
             defaults.set(data, forKey: SettingsStore.DefaultsKey.shortcuts)
             let shortcuts = SettingsStore(defaults: defaults).shortcuts
             #expect(shortcuts.map(\.keys) == [[.rightCommand]])
-            #expect(shortcuts.first?.language == ShortcutBinding.defaultLanguage)
+            #expect(shortcuts.first?.language == ShortcutBinding.unsetLanguage)
         }
     }
 

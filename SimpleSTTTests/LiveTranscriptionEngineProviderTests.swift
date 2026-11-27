@@ -7,7 +7,6 @@ struct LiveTranscriptionEngineProviderTests {
     private static let suitePrefix = "SimpleSTTTests.LiveTranscriptionEngineProvider."
     private static let endpoint = "https://api.example.com/v1"
     private static let model = "test-model"
-    private static let language = "tr_TR"
     private static let overrideLanguage = "en_US"
 
     private struct Fixture {
@@ -42,23 +41,21 @@ struct LiveTranscriptionEngineProviderTests {
         }
     }
 
-    @Test func appleDictationEngineSkipsKeychainAndHeaders() throws {
+    @Test func appleDictationEnginePassesNilAsUnsetAndSkipsKeychainAndHeaders() throws {
         try withFixture { fixture in
             fixture.settings.engineKind = .appleDictation
-            fixture.settings.dictationLanguage = Self.language
 
             let engine = try #require(try fixture.provider.makeEngine(language: nil) as? AppleDictationEngine)
 
-            #expect(engine.languageIdentifier == Self.language)
+            #expect(engine.languageIdentifier == ShortcutBinding.unsetLanguage)
             #expect(fixture.keychain.readCount == 0)
             #expect(fixture.headerStorage.readCount == 0)
         }
     }
 
-    @Test func appleDictationEngineUsesLanguageOverride() throws {
+    @Test func appleDictationEnginePassesLanguageUnchanged() throws {
         try withFixture { fixture in
             fixture.settings.engineKind = .appleDictation
-            fixture.settings.dictationLanguage = Self.language
 
             let engine = try #require(
                 try fixture.provider.makeEngine(language: Self.overrideLanguage) as? AppleDictationEngine

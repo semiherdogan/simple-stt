@@ -62,6 +62,10 @@ final class AppEnvironment {
         permissions.whenAccessibilityTrusted { [weak self] in
             self?.hotkeyMonitor.start()
         }
+        Task { [settings] in
+            let suggestion = await LanguageOption.suggested()
+            settings.fillUnsetLanguages(with: suggestion)
+        }
     }
 }
 
@@ -92,7 +96,7 @@ final class LiveTranscriptionEngineProvider: TranscriptionEngineProviding {
         case .openAICompatible:
             return try makeOpenAICompatibleEngine()
         case .appleDictation:
-            return AppleDictationEngine(languageIdentifier: language ?? settings.dictationLanguage)
+            return AppleDictationEngine(languageIdentifier: language ?? ShortcutBinding.unsetLanguage)
         }
     }
 
@@ -126,7 +130,7 @@ extension DictationCommand {
     }
 
     private static func language(of binding: ShortcutBinding) -> String? {
-        binding.language == ShortcutBinding.defaultLanguage ? nil : binding.language
+        binding.language == ShortcutBinding.unsetLanguage ? nil : binding.language
     }
 }
 

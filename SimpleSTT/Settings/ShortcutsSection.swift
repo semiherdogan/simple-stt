@@ -8,7 +8,8 @@ struct ShortcutsSection: View {
     static let duplicateCaption = "Same keys as another shortcut. The first one wins."
     static let emptyShortcutLabel = "Record shortcut"
     static let capturingLabel = "Press keys, then release"
-    static let defaultLanguageLabel = "Default"
+    static let chooseLanguageLabel = "Choose language"
+    static let installedLanguagesCaption = "Only languages installed on this Mac are listed."
 
     private enum Symbol {
         static let delete = "minus.circle"
@@ -19,6 +20,7 @@ struct ShortcutsSection: View {
 
     @State private var recorder = ShortcutRecorder()
     @State private var languageOptions: [LanguageOption]?
+    @State private var suggestedLanguage: String?
 
     var body: some View {
         Section(Self.title) {
@@ -46,15 +48,27 @@ struct ShortcutsSection: View {
                 }
             }
             Button("Add shortcut") {
-                settings.shortcuts.append(ShortcutBinding())
+                settings.shortcuts.append(
+                    ShortcutBinding(language: suggestedLanguage ?? ShortcutBinding.unsetLanguage)
+                )
             }
             Text(Self.caption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if settings.engineKind == .appleDictation {
+                Text(Self.installedLanguagesCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .task(id: settings.engineKind) {
             guard settings.engineKind == .appleDictation else { return }
-            languageOptions = await LanguageOption.installed()
+            async let installed = LanguageOption.installed()
+            async let suggested = LanguageOption.suggested()
+            languageOptions = await installed
+            let suggestion = await suggested
+            suggestedLanguage = suggestion
+            settings.fillUnsetLanguages(with: suggestion)
         }
         .onDisappear { recorder.end() }
     }
@@ -77,13 +91,11 @@ struct ShortcutsSection: View {
 
     private func languagePicker(selection: Binding<String>) -> some View {
         Picker("Language", selection: selection) {
-            Text(Self.defaultLanguageLabel).tag(ShortcutBinding.defaultLanguage)
+            if selection.wrappedValue == ShortcutBinding.unsetLanguage {
+                Text(Self.chooseLanguageLabel).tag(ShortcutBinding.unsetLanguage)
+            }
             ForEach(
-                LanguageOption.displayed(
-                    languageOptions,
-                    selected: selection.wrappedValue,
-                    defaultMarker: ShortcutBinding.defaultLanguage
-                ),
+                LanguageOption.displayed(languageOptions, selected: selection.wrappedValue),
                 id: \.self
             ) { option in
                 Text(option.label).tag(option.identifier)

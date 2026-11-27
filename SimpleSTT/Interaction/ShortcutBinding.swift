@@ -1,15 +1,15 @@
 import Foundation
 
 struct ShortcutBinding: Codable, Identifiable, Equatable, Sendable {
-    // Means "use the default language setting".
-    static let defaultLanguage = ""
+    // Means "not chosen yet".
+    static let unsetLanguage = ""
     static let keySeparator = " + "
 
     var id: UUID
     var keys: Set<ModifierKey>
     var language: String
 
-    init(id: UUID = UUID(), keys: Set<ModifierKey> = [], language: String = ShortcutBinding.defaultLanguage) {
+    init(id: UUID = UUID(), keys: Set<ModifierKey> = [], language: String = ShortcutBinding.unsetLanguage) {
         self.id = id
         self.keys = keys
         self.language = language

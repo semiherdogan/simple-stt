@@ -4,8 +4,6 @@ struct SettingsView: View {
     static let formWidth: CGFloat = 460
     static let remoteCaption = "Audio is sent to the endpoint above."
     static let onDeviceCaption = "Audio is transcribed on this Mac and is not sent anywhere."
-    static let installedLanguagesCaption = "Only languages installed on this Mac are listed."
-    static let systemDefaultLanguageLabel = "System default"
 
     @Bindable var settings: SettingsStore
     let keychain: KeychainStore
@@ -17,7 +15,6 @@ struct SettingsView: View {
     @State private var storedAPIKey: String?
     @State private var keychainError: String?
     @State private var launchAtLogin = LaunchAtLoginModel()
-    @State private var languageOptions: [LanguageOption]?
 
     var body: some View {
         Form {
@@ -87,27 +84,9 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var appleDictationControls: some View {
-        Picker("Language", selection: $settings.dictationLanguage) {
-            Text(Self.systemDefaultLanguageLabel).tag(AppleDictationEngine.systemLanguage)
-            ForEach(displayedLanguageOptions, id: \.self) { option in
-                Text(option.label).tag(option.identifier)
-            }
-        }
-        .task { languageOptions = await LanguageOption.installed() }
         Text(Self.onDeviceCaption)
             .font(.caption)
             .foregroundStyle(.secondary)
-        Text(Self.installedLanguagesCaption)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-    }
-
-    private var displayedLanguageOptions: [LanguageOption] {
-        LanguageOption.displayed(
-            languageOptions,
-            selected: settings.dictationLanguage,
-            defaultMarker: AppleDictationEngine.systemLanguage
-        )
     }
 
     @ViewBuilder
