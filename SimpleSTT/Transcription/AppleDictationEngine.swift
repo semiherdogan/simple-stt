@@ -1,0 +1,109 @@
+import AVFoundation
+import Foundation
+import Speech
+
+struct AppleDictationEngine: TranscriptionEngine {
+    static let systemLanguage = ""
+    static let fallbackLocaleIdentifier = "en_US"
+    static let channelCount: AVAudioChannelCount = 1
+    static let sampleFormat = AVAudioCommonFormat.pcmFormatInt16
+    static let bytesPerSample = MemoryLayout<Int16>.size
+
+    // Only the long dictation preset delivers final results in a one-shot analysis.
+    private static var preset: DictationTranscriber.Preset { .longDictation }
+
+    let languageIdentifier: String
+
+    init(languageIdentifier: String) {
+        self.languageIdentifier = languageIdentifier
+    }
+
+    static func supportedLocales() async -> [Locale] {
+        await DictationTranscriber.supportedLocales
+    }
+
+    func transcribe(_ request: TranscriptionRequest) async throws -> TranscriptionResult {
+        let started = Date()
+        guard let locale = await resolveLocale() else { throw TranscriptionError.languageUnsupported }
+        guard let buffer = Self.makeBuffer(pcm: request.audio.pcm, sampleRate: request.audio.sampleRate) else {
+            throw TranscriptionError.emptyTranscription
+        }
+
+        let text: String
+        do {
+            text = try await Self.analyze(buffer, locale: locale)
+        } catch {
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
+            throw TranscriptionError.onDeviceFailed
+        }
+        try Task.checkCancellation()
+
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw TranscriptionError.emptyTranscription }
+        return TranscriptionResult(text: trimmed, duration: Date().timeIntervalSince(started))
+    }
+
+    static func makeBuffer(pcm: Data, sampleRate: Double) -> AVAudioPCMBuffer? {
+        // A trailing odd byte is not a whole sample and is dropped.
+        let frameCount = pcm.count / bytesPerSample
+        guard frameCount > 0,
+              let format = AVAudioFormat(commonFormat: sampleFormat, sampleRate: sampleRate, channels: channelCount, interleaved: true),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frameCount)),
+              let channels = buffer.int16ChannelData
+        else { return nil }
+
+        let samples = channels[0]
+        pcm.withUnsafeBytes { raw in
+            for index in 0..<frameCount {
+                let value = raw.loadUnaligned(fromByteOffset: index * bytesPerSample, as: Int16.self)
+                samples[index] = Int16(littleEndian: value)
+            }
+        }
+        buffer.frameLength = AVAudioFrameCount(frameCount)
+        return buffer
+    }
+
+    private func resolveLocale() async -> Locale? {
+        guard languageIdentifier != Self.systemLanguage else {
+            return await DictationTranscriber.supportedLocale(equivalentTo: .current)
+                ?? Locale(identifier: Self.fallbackLocaleIdentifier)
+        }
+        return await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: languageIdentifier))
+    }
+
+    private static func analyze(_ buffer: AVAudioPCMBuffer, locale: Locale) async throws -> String {
+        let transcriber = DictationTranscriber(locale: locale, preset: preset)
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
+        continuation.yield(AnalyzerInput(buffer: buffer))
+        continuation.finish()
+
+        let collector = Task { () -> String in
+            var text = ""
+            for try await result in transcriber.results where result.isFinal {
+                text += String(result.text.characters)
+            }
+            return text
+        }
+
+        return try await withTaskCancellationHandler {
+            do {
+                if let last = try await analyzer.analyzeSequence(stream) {
+                    try await analyzer.finalizeAndFinish(through: last)
+                } else {
+                    await analyzer.cancelAndFinishNow()
+                }
+                let text = try await collector.value
+                try Task.checkCancellation()
+                return text
+            } catch {
+                collector.cancel()
+                await analyzer.cancelAndFinishNow()
+                throw error
+            }
+        } onCancel: {
+            collector.cancel()
+            Task { await analyzer.cancelAndFinishNow() }
+        }
+    }
+}

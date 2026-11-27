@@ -28,6 +28,7 @@ targets:
         CFBundleDisplayName: SimpleSTT
         LSUIElement: true
         NSMicrophoneUsageDescription: SimpleSTT records your voice only while you hold the dictation key, to transcribe it.
+        NSSpeechRecognitionUsageDescription: SimpleSTT transcribes your dictation on this Mac when the on-device engine is selected.
     settings:
       base:
         PRODUCT_NAME: SimpleSTT

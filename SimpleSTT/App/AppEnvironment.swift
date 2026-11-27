@@ -64,21 +64,35 @@ final class AppEnvironment {
 @MainActor
 final class LiveTranscriptionEngineProvider: TranscriptionEngineProviding {
     private let settings: SettingsStore
-    private let keychain: KeychainStore
+    private let keychain: any SecretStorage
     private let headerStore: CustomHeaderStore
     private let session = OpenAICompatibleEngine.makeDefaultSession()
 
-    init(settings: SettingsStore, keychain: KeychainStore, headerStore: CustomHeaderStore) {
+    init(settings: SettingsStore, keychain: any SecretStorage, headerStore: CustomHeaderStore) {
         self.settings = settings
         self.keychain = keychain
         self.headerStore = headerStore
     }
 
     func validateConfiguration() throws {
-        _ = try settings.validatedEndpointAndModel()
+        switch settings.engineKind {
+        case .openAICompatible:
+            _ = try settings.validatedEndpointAndModel()
+        case .appleDictation:
+            return
+        }
     }
 
     func makeEngine() throws -> any TranscriptionEngine {
+        switch settings.engineKind {
+        case .openAICompatible:
+            return try makeOpenAICompatibleEngine()
+        case .appleDictation:
+            return AppleDictationEngine(languageIdentifier: settings.dictationLanguage)
+        }
+    }
+
+    private func makeOpenAICompatibleEngine() throws -> OpenAICompatibleEngine {
         let (endpoint, model) = try settings.validatedEndpointAndModel()
         let headers: [HTTPHeaderField]
         do {

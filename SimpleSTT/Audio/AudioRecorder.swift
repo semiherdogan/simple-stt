@@ -73,12 +73,12 @@ final class AudioRecorder: AudioRecording {
         interruption.set(handler)
     }
 
-    func stop() throws -> Data {
+    func stop() throws -> RecordedAudio {
         guard let capture else { throw AudioRecorderError.notRecording }
         tearDownEngine()
         self.capture = nil
         capture.flush()
-        return WAVEncoder.encode(pcm: capture.takePCM(), sampleRate: UInt32(Self.targetSampleRate))
+        return RecordedAudio(pcm: capture.takePCM(), sampleRate: Self.targetSampleRate)
     }
 
     func cancel() {

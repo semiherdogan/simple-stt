@@ -112,6 +112,7 @@ final class InMemorySecretStorage: SecretStorage, @unchecked Sendable {
     private let deleteError: (any Error)?
     private(set) var deleteCount = 0
     private(set) var saveCount = 0
+    private(set) var readCount = 0
 
     init(value: String? = nil, readError: (any Error)? = nil, deleteError: (any Error)? = nil) {
         self.value = value
@@ -127,6 +128,7 @@ final class InMemorySecretStorage: SecretStorage, @unchecked Sendable {
 
     func read() throws -> String? {
         try lock.withLock {
+            readCount += 1
             if let readError { throw readError }
             return value
         }

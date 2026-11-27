@@ -1,0 +1,53 @@
+import AVFoundation
+import Foundation
+import Testing
+@testable import SimpleSTT
+
+struct AppleDictationEngineTests {
+    private static let sampleRate = AudioRecorder.targetSampleRate
+    private static let samples: [Int16] = [0, 1, -1, 12_345, .max, .min]
+
+    private static func littleEndianPCM(_ samples: [Int16]) -> Data {
+        var data = Data()
+        for sample in samples {
+            withUnsafeBytes(of: sample.littleEndian) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
+    private static func values(of buffer: AVAudioPCMBuffer) throws -> [Int16] {
+        let channels = try #require(buffer.int16ChannelData)
+        return Array(UnsafeBufferPointer(start: channels[0], count: Int(buffer.frameLength)))
+    }
+
+    @Test func bufferHasOneFramePerSampleInExpectedFormat() throws {
+        let pcm = Self.littleEndianPCM(Self.samples)
+        let buffer = try #require(AppleDictationEngine.makeBuffer(pcm: pcm, sampleRate: Self.sampleRate))
+
+        #expect(Int(buffer.frameLength) == Self.samples.count)
+        #expect(buffer.format.commonFormat == .pcmFormatInt16)
+        #expect(buffer.format.sampleRate == Self.sampleRate)
+        #expect(buffer.format.channelCount == 1)
+        #expect(buffer.format.isInterleaved)
+    }
+
+    @Test func bufferPreservesSampleValues() throws {
+        let pcm = Self.littleEndianPCM(Self.samples)
+        let buffer = try #require(AppleDictationEngine.makeBuffer(pcm: pcm, sampleRate: Self.sampleRate))
+
+        #expect(try Self.values(of: buffer) == Self.samples)
+    }
+
+    @Test func trailingOddByteIsDropped() throws {
+        let pcm = Self.littleEndianPCM(Self.samples) + Data([0x7F])
+        let buffer = try #require(AppleDictationEngine.makeBuffer(pcm: pcm, sampleRate: Self.sampleRate))
+
+        #expect(Int(buffer.frameLength) == Self.samples.count)
+        #expect(try Self.values(of: buffer) == Self.samples)
+    }
+
+    @Test(arguments: [Data(), Data([0x01])])
+    func inputWithoutWholeSampleGivesNil(pcm: Data) {
+        #expect(AppleDictationEngine.makeBuffer(pcm: pcm, sampleRate: Self.sampleRate) == nil)
+    }
+}

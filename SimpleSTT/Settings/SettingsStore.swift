@@ -38,10 +38,14 @@ final class SettingsStore {
         static let prompt = "settings.prompt"
         static let pushToTalkKey = "settings.pushToTalkKey"
         static let overlayPosition = "settings.overlayPosition"
+        static let engineKind = "settings.engineKind"
+        static let dictationLanguage = "settings.dictationLanguage"
     }
 
     static let defaultPushToTalkKey = PushToTalkKey.rightCommand
     static let defaultOverlayPosition = OverlayPosition.notch
+    static let defaultEngineKind = TranscriptionEngineKind.openAICompatible
+    static let defaultDictationLanguage = AppleDictationEngine.systemLanguage
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -65,6 +69,15 @@ final class SettingsStore {
         didSet { defaults.set(overlayPosition.rawValue, forKey: DefaultsKey.overlayPosition) }
     }
 
+    var engineKind: TranscriptionEngineKind {
+        didSet { defaults.set(engineKind.rawValue, forKey: DefaultsKey.engineKind) }
+    }
+
+    // A locale identifier; the system language marker means "follow the system".
+    var dictationLanguage: String {
+        didSet { defaults.set(dictationLanguage, forKey: DefaultsKey.dictationLanguage) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         endpoint = defaults.string(forKey: DefaultsKey.endpoint) ?? ""
@@ -74,6 +87,9 @@ final class SettingsStore {
             ?? Self.defaultPushToTalkKey
         overlayPosition = defaults.string(forKey: DefaultsKey.overlayPosition).flatMap(OverlayPosition.init(rawValue:))
             ?? Self.defaultOverlayPosition
+        engineKind = defaults.string(forKey: DefaultsKey.engineKind).flatMap(TranscriptionEngineKind.init(rawValue:))
+            ?? Self.defaultEngineKind
+        dictationLanguage = defaults.string(forKey: DefaultsKey.dictationLanguage) ?? Self.defaultDictationLanguage
     }
 
     var resolvedEndpoint: Result<URL, EndpointError> {

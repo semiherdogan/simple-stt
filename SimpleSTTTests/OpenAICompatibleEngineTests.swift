@@ -99,7 +99,8 @@ struct OpenAICompatibleEngineTests {
     private static let endpoint = URL(string: "https://api.example.com/v1/audio/transcriptions")!
     private static let apiKey = "sk-secret"
     private static let model = "test-model"
-    private static let request = TranscriptionRequest(audio: Data("AUDIO".utf8), filename: "a.wav", mimeType: "audio/wav")
+    private static let audio = RecordedAudio(pcm: Data("AUDIO!".utf8), sampleRate: AudioRecorder.targetSampleRate)
+    private static let request = TranscriptionRequest(audio: audio)
 
     private func makeEngine(
         apiKey: String? = apiKey,
@@ -137,11 +138,25 @@ struct OpenAICompatibleEngineTests {
         #expect(captured.headers["Content-Type"]?.hasPrefix("multipart/form-data; boundary=") == true)
 
         let body = String(decoding: captured.body, as: UTF8.self)
-        #expect(body.contains("name=\"file\"; filename=\"a.wav\""))
+        #expect(body.contains("name=\"file\"; filename=\"audio.wav\""))
         #expect(body.contains("Content-Type: audio/wav"))
         #expect(body.contains("AUDIO"))
         #expect(body.contains("name=\"model\"\r\n\r\n\(Self.model)\r\n"))
         #expect(body.components(separatedBy: "Content-Disposition").count == 3)
+    }
+
+    @Test func uploadsWAVEncodedPCMAsFilePart() async throws {
+        StubURLProtocol.configure(.respond(status: 200, body: json("hello")))
+        _ = try await makeEngine().transcribe(Self.request)
+
+        let captured = try #require(StubURLProtocol.lastRequest)
+        #expect(OpenAICompatibleEngine.audioFilename == "audio.wav")
+        #expect(OpenAICompatibleEngine.audioMimeType == "audio/wav")
+        let wav = WAVEncoder.encode(pcm: Self.audio.pcm, sampleRate: UInt32(Self.audio.sampleRate))
+        let expectedPart = Data("name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8)
+            + wav
+            + Data("\r\n--".utf8)
+        #expect(captured.body.range(of: expectedPart) != nil)
     }
 
     @Test(arguments: ["Ada, Kubernetes", "Şişli, İstanbul, çğıöü\nSecond line"])
@@ -154,7 +169,7 @@ struct OpenAICompatibleEngineTests {
         #expect(captured.body.range(of: expectedPart) != nil)
         let body = String(decoding: captured.body, as: UTF8.self)
         #expect(body.contains("name=\"model\"\r\n\r\n\(Self.model)\r\n"))
-        #expect(body.contains("name=\"file\"; filename=\"a.wav\""))
+        #expect(body.contains("name=\"file\"; filename=\"audio.wav\""))
         #expect(body.components(separatedBy: "Content-Disposition").count == 4)
     }
 

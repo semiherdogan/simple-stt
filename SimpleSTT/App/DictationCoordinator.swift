@@ -3,7 +3,7 @@ import Observation
 
 protocol AudioRecording: AnyObject {
     func start() throws
-    func stop() throws -> Data
+    func stop() throws -> RecordedAudio
     func cancel()
     func setInterruptionHandler(_ handler: (@Sendable () -> Void)?)
 }
@@ -60,9 +60,6 @@ final class DictationCoordinator {
         var failedReset = Delays.failedReset
         var maximumRecording = Delays.maximumRecording
     }
-
-    static let audioFilename = "audio.wav"
-    static let audioMimeType = "audio/wav"
 
     private(set) var state: RecordingState = .idle {
         didSet {
@@ -176,7 +173,7 @@ final class DictationCoordinator {
         let engine: any TranscriptionEngine
         do {
             let audio = try recorder.stop()
-            request = TranscriptionRequest(audio: audio, filename: Self.audioFilename, mimeType: Self.audioMimeType)
+            request = TranscriptionRequest(audio: audio)
             engine = try engineProvider.makeEngine()
         } catch {
             fail(with: error)

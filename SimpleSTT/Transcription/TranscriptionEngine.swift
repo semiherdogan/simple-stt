@@ -5,9 +5,7 @@ protocol TranscriptionEngine: Sendable {
 }
 
 struct TranscriptionRequest: Sendable, Equatable {
-    let audio: Data
-    let filename: String
-    let mimeType: String
+    let audio: RecordedAudio
 }
 
 struct TranscriptionResult: Sendable, Equatable {
@@ -27,6 +25,8 @@ enum TranscriptionError: Error, Equatable {
     case emptyTranscription
     case timedOut
     case network(URLError.Code)
+    case languageUnsupported
+    case onDeviceFailed
 }
 
 extension TranscriptionError: LocalizedError {
@@ -56,6 +56,10 @@ extension TranscriptionError: LocalizedError {
             "The transcription request timed out."
         case .network:
             "A network error occurred."
+        case .languageUnsupported:
+            "This language is not available on device. Choose another in Settings."
+        case .onDeviceFailed:
+            "On-device transcription failed. Check the language in Settings."
         }
     }
 }

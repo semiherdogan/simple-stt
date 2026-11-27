@@ -18,6 +18,8 @@ struct TranscriptionEngineTests {
         .emptyTranscription,
         .timedOut,
         .network(.notConnectedToInternet),
+        .languageUnsupported,
+        .onDeviceFailed,
     ]
 
     @Test(arguments: allErrors)
@@ -30,8 +32,8 @@ struct TranscriptionEngineTests {
     }
 
     @Test func requestAndResultAreValueTypes() {
-        let request = TranscriptionRequest(audio: Data([1]), filename: "a.wav", mimeType: "audio/wav")
-        #expect(request == TranscriptionRequest(audio: Data([1]), filename: "a.wav", mimeType: "audio/wav"))
+        let audio = RecordedAudio(pcm: Data([1, 2]), sampleRate: AudioRecorder.targetSampleRate)
+        #expect(TranscriptionRequest(audio: audio) == TranscriptionRequest(audio: audio))
         #expect(TranscriptionResult(text: "hi", duration: 1) == TranscriptionResult(text: "hi", duration: 1))
     }
 }

@@ -3,7 +3,7 @@ import Testing
 @testable import SimpleSTT
 
 private final class FakeRecorder: AudioRecording {
-    static let audio = Data([1, 2, 3, 4])
+    static let audio = RecordedAudio(pcm: Data([1, 2, 3, 4]), sampleRate: AudioRecorder.targetSampleRate)
 
     var startCount = 0
     var stopCount = 0
@@ -18,7 +18,7 @@ private final class FakeRecorder: AudioRecording {
         startCount += 1
     }
 
-    func stop() throws -> Data {
+    func stop() throws -> RecordedAudio {
         stopCount += 1
         return Self.audio
     }
@@ -197,8 +197,6 @@ struct DictationCoordinatorTests {
         #expect(inserter.calls.first?.pasteAllowed == true)
         let request = await provider.engine.requests.first
         #expect(request?.audio == FakeRecorder.audio)
-        #expect(request?.filename == DictationCoordinator.audioFilename)
-        #expect(request?.mimeType == DictationCoordinator.audioMimeType)
     }
 
     @Test func lastTranscriptionIsSetForInsertedOutcome() async {

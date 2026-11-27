@@ -74,6 +74,46 @@ struct SettingsStoreTests {
         }
     }
 
+    @Test func engineKindDefaultsToOpenAICompatible() {
+        withIsolatedDefaults { defaults, _ in
+            #expect(SettingsStore(defaults: defaults).engineKind == .openAICompatible)
+        }
+    }
+
+    @Test func engineKindPersists() {
+        withIsolatedDefaults { defaults, _ in
+            SettingsStore(defaults: defaults).engineKind = .appleDictation
+            #expect(defaults.string(forKey: SettingsStore.DefaultsKey.engineKind) == TranscriptionEngineKind.appleDictation.rawValue)
+            #expect(SettingsStore(defaults: defaults).engineKind == .appleDictation)
+        }
+    }
+
+    @Test func unknownStoredEngineKindFallsBackToDefault() {
+        withIsolatedDefaults { defaults, _ in
+            defaults.set("unknown", forKey: SettingsStore.DefaultsKey.engineKind)
+            #expect(SettingsStore(defaults: defaults).engineKind == SettingsStore.defaultEngineKind)
+        }
+    }
+
+    @Test func dictationLanguageDefaultsToEmpty() {
+        withIsolatedDefaults { defaults, _ in
+            #expect(SettingsStore(defaults: defaults).dictationLanguage.isEmpty)
+        }
+    }
+
+    @Test func dictationLanguagePersists() {
+        withIsolatedDefaults { defaults, _ in
+            SettingsStore(defaults: defaults).dictationLanguage = "tr_TR"
+            #expect(defaults.string(forKey: SettingsStore.DefaultsKey.dictationLanguage) == "tr_TR")
+            #expect(SettingsStore(defaults: defaults).dictationLanguage == "tr_TR")
+        }
+    }
+
+    @Test(arguments: TranscriptionEngineKind.allCases)
+    func engineKindDisplayNameIsNotEmpty(kind: TranscriptionEngineKind) {
+        #expect(!kind.displayName.isEmpty)
+    }
+
     @Test(arguments: OverlayPosition.allCases)
     func displayNameIsNotEmpty(position: OverlayPosition) {
         #expect(!position.displayName.isEmpty)

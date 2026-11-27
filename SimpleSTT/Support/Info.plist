@@ -24,5 +24,7 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>SimpleSTT records your voice only while you hold the dictation key, to transcribe it.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>SimpleSTT transcribes your dictation on this Mac when the on-device engine is selected.</string>
 </dict>
 </plist>

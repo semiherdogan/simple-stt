@@ -25,6 +25,9 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
     static let requestTimeout: TimeInterval = 60
     static let resourceTimeout: TimeInterval = 300
 
+    static let audioFilename = "audio.wav"
+    static let audioMimeType = "audio/wav"
+
     private enum HTTP {
         static let postMethod = "POST"
         static let contentTypeHeader = "Content-Type"
@@ -107,7 +110,8 @@ struct OpenAICompatibleEngine: TranscriptionEngine {
         if let prompt = promptToSend {
             form.addField(name: Field.prompt, value: prompt)
         }
-        form.setFile(name: Field.file, filename: request.filename, mimeType: request.mimeType, data: request.audio)
+        let wav = WAVEncoder.encode(pcm: request.audio.pcm, sampleRate: UInt32(request.audio.sampleRate))
+        form.setFile(name: Field.file, filename: Self.audioFilename, mimeType: Self.audioMimeType, data: wav)
 
         var urlRequest = URLRequest(url: configuration.endpoint)
         urlRequest.httpMethod = HTTP.postMethod
