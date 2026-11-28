@@ -46,7 +46,10 @@ struct CustomHeadersSection: View {
                 }
             }
         }
-        .onAppear { state.load(from: store) }
+        .onAppear {
+            guard !state.canSave else { return }
+            state.load(from: store)
+        }
         .onChange(of: state.headers) { state.save(to: store) }
     }
 

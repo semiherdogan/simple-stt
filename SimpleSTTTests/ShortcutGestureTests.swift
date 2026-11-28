@@ -302,9 +302,31 @@ struct ShortcutGestureTests {
         var gesture = suppressed()
         #expect(gesture.handle(Self.change(Self.commandShift.keys), bindings: Self.bindings) == nil)
         #expect(gesture.handle(.otherKeyPressed(isEscape: false), bindings: Self.bindings) == nil)
-        #expect(gesture.handle(.otherKeyPressed(isEscape: true), bindings: Self.bindings) == nil)
         #expect(gesture.handle(Self.change([]), bindings: Self.bindings) == nil)
         #expect(pressAndActivate(&gesture, [.rightOption]) == .start(Self.option))
+    }
+
+    @Test func suppressedEscapeEmitsEscape() {
+        var gesture = suppressed()
+        #expect(gesture.handle(.otherKeyPressed(isEscape: true), bindings: Self.bindings) == .escape)
+    }
+
+    @Test func suppressedNonEscapeKeyEmitsNothing() {
+        var gesture = suppressed()
+        #expect(gesture.handle(.otherKeyPressed(isEscape: false), bindings: Self.bindings) == nil)
+    }
+
+    @Test func suppressedStaysSuppressedAfterEscapeUntilAllKeysReleased() {
+        var gesture = suppressed()
+        #expect(gesture.handle(.otherKeyPressed(isEscape: true), bindings: Self.bindings) == .escape)
+        #expect(gesture.handle(Self.activation(at: Self.late), bindings: Self.bindings) == nil)
+        #expect(!gesture.isPending)
+        #expect(!gesture.isHeld)
+        // Exact match of another binding: idle would go pending, suppressed must not.
+        #expect(gesture.handle(Self.change(Self.commandShift.keys, at: Self.late), bindings: Self.bindings) == nil)
+        #expect(!gesture.isPending)
+        #expect(gesture.handle(Self.change([], at: Self.late), bindings: Self.bindings) == nil)
+        #expect(pressAndActivate(&gesture, [.rightCommand], at: Self.late) == .start(Self.command))
     }
 
     @Test func idleEscapeEmitsEscape() {

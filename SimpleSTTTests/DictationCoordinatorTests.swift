@@ -494,6 +494,46 @@ struct DictationCoordinatorTests {
         #expect(coordinator.state == .cancelled)
     }
 
+    @Test func escapeWhileSuppressedDuringProcessingCancels() async {
+        let engine = FakeEngine(.gated(Self.transcript))
+        let (coordinator, _) = makeCoordinator(engine: engine)
+        let bindings = [ShortcutBinding(keys: [.rightCommand])]
+        var gesture = ShortcutGesture()
+        let origin: TimeInterval = 0
+
+        let inputs: [ShortcutGesture.Input] = [
+            .modifiersChanged(pressed: [.rightCommand], at: origin),
+            .activationElapsed(at: origin + ShortcutGesture.activationDelay),
+            .modifiersChanged(pressed: [], at: origin + ShortcutGesture.minimumHold)
+        ]
+        for input in inputs {
+            if let action = gesture.handle(input, bindings: bindings) { coordinator.handle(DictationCommand(action)) }
+        }
+        await waitUntil { await engine.callCount == 1 }
+        #expect(coordinator.state == .processing)
+
+        let press = ShortcutGesture.Input.modifiersChanged(pressed: [.rightCommand], at: origin + 1)
+        if let action = gesture.handle(press, bindings: bindings) { coordinator.handle(DictationCommand(action)) }
+        #expect(gesture.isPending)
+
+        let otherKey = ShortcutGesture.Input.otherKeyPressed(isEscape: false)
+        let otherAction = gesture.handle(otherKey, bindings: bindings)
+        #expect(otherAction == nil)
+        #expect(!gesture.isPending)
+        #expect(coordinator.state == .processing)
+
+        if let action = gesture.handle(.otherKeyPressed(isEscape: true), bindings: bindings) {
+            coordinator.handle(DictationCommand(action))
+        }
+        #expect(coordinator.state == .cancelled)
+
+        await engine.release()
+        for _ in 0..<Self.maxYields { await Task.yield() }
+
+        #expect(inserter.calls.isEmpty)
+        #expect(coordinator.state == .cancelled)
+    }
+
     @Test func engineErrorFailsWithDescription() async {
         let error = TranscriptionError.rateLimited
         let (coordinator, _) = makeCoordinator(engine: FakeEngine(.fail(error)))

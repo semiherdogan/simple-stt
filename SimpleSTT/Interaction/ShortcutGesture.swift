@@ -144,7 +144,8 @@ struct ShortcutGesture: Sendable, Equatable {
         case .idle:
             return isEscape ? .escape : nil
         case .suppressed:
-            return nil
+            // Escape must still abort in-flight work while the gesture waits for all keys to be released.
+            return isEscape ? .escape : nil
         }
     }
 }
