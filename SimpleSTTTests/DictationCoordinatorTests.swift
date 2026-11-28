@@ -427,6 +427,48 @@ struct DictationCoordinatorTests {
 
         let inputs: [ShortcutGesture.Input] = [
             .modifiersChanged(pressed: [.rightCommand], at: origin),
+            .activationElapsed(at: origin + ShortcutGesture.activationDelay),
+            .modifiersChanged(pressed: [], at: origin + ShortcutGesture.minimumHold)
+        ]
+        for input in inputs {
+            if let action = gesture.handle(input, bindings: bindings) { coordinator.handle(DictationCommand(action)) }
+        }
+        await waitUntil { await engine.callCount == 1 }
+        #expect(coordinator.state == .processing)
+
+        let secondPress = origin + 1
+        let secondInputs: [ShortcutGesture.Input] = [
+            .modifiersChanged(pressed: [.rightCommand], at: secondPress),
+            .activationElapsed(at: secondPress + ShortcutGesture.activationDelay)
+        ]
+        for input in secondInputs {
+            if let action = gesture.handle(input, bindings: bindings) { coordinator.handle(DictationCommand(action)) }
+        }
+        #expect(gesture.isHeld)
+        #expect(coordinator.state == .processing)
+
+        if let action = gesture.handle(.otherKeyPressed(isEscape: true), bindings: bindings) {
+            coordinator.handle(DictationCommand(action))
+        }
+        #expect(coordinator.state == .cancelled)
+
+        await engine.release()
+        for _ in 0..<Self.maxYields { await Task.yield() }
+
+        #expect(inserter.calls.isEmpty)
+        #expect(coordinator.state == .cancelled)
+    }
+
+    @Test func escapeWhilePendingDuringProcessingCancels() async {
+        let engine = FakeEngine(.gated(Self.transcript))
+        let (coordinator, _) = makeCoordinator(engine: engine)
+        let bindings = [ShortcutBinding(keys: [.rightCommand])]
+        var gesture = ShortcutGesture()
+        let origin: TimeInterval = 0
+
+        let inputs: [ShortcutGesture.Input] = [
+            .modifiersChanged(pressed: [.rightCommand], at: origin),
+            .activationElapsed(at: origin + ShortcutGesture.activationDelay),
             .modifiersChanged(pressed: [], at: origin + ShortcutGesture.minimumHold)
         ]
         for input in inputs {
@@ -437,6 +479,7 @@ struct DictationCoordinatorTests {
 
         let press = ShortcutGesture.Input.modifiersChanged(pressed: [.rightCommand], at: origin + 1)
         if let action = gesture.handle(press, bindings: bindings) { coordinator.handle(DictationCommand(action)) }
+        #expect(gesture.isPending)
         #expect(coordinator.state == .processing)
 
         if let action = gesture.handle(.otherKeyPressed(isEscape: true), bindings: bindings) {

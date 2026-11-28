@@ -56,7 +56,7 @@ Replace the app in `/Applications` with the new version. Releases are not signed
 
 Hold **Right Command**, speak, and release. The waveform icon in the menu bar and the overlay show what is happening.
 
-- A press shorter than 0.3 seconds does nothing.
+- Recording starts once you have held the shortcut for 0.15 seconds, so a quick shortcut such as Right Command + C does not start it. Releasing the shortcut less than 0.3 seconds after pressing it discards the recording.
 - Pressing another key while you hold the shortcut cancels the recording, so combinations such as Right Command + C keep working.
 - Escape cancels a recording or a transcription in progress.
 - If you switch to another app before the text arrives, nothing is pasted there. The text stays on the clipboard, and **Copy Last Transcription** in the menu brings it back later.

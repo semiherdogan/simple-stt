@@ -3,19 +3,46 @@ import Synchronization
 
 enum AudioLevelMath {
     static let windowSampleCount = 320
-    // Calibrated to a built-in microphone at normal speaking distance.
-    static let floorDecibels: Float = -60
-    static let ceilingDecibels: Float = -35
+    static let windowDuration = Float(windowSampleCount) / Float(AudioRecorder.targetSampleRate)
     static let decibelsPerDecade: Float = 20
     static let int16FullScale: Double = 32_768
     static let silentRMS: Float = 0
     static let levelRange: ClosedRange<Float> = 0...1
 
-    static func normalizedLevel(rms: Float) -> Float {
-        guard rms > silentRMS else { return levelRange.lowerBound }
-        let decibels = decibelsPerDecade * log10(rms)
-        let level = (decibels - floorDecibels) / (ceilingDecibels - floorDecibels)
-        return min(max(level, levelRange.lowerBound), levelRange.upperBound)
+    static func decibels(rms: Float) -> Float {
+        decibelsPerDecade * log10(rms)
+    }
+}
+
+// Maps window levels onto a range that follows the loudest recent input, so any microphone fills the bars.
+struct AdaptiveLevelScale: Sendable, Equatable {
+    static let dynamicRange: Float = 25
+    // A quiet built-in microphone at normal speaking distance stays on this ceiling.
+    static let minimumCeiling: Float = -35
+    static let maximumCeiling: Float = 0
+    // Keeps loud speech near the top without pinning every bar.
+    static let headroom: Float = 3
+    // Slow enough not to pump between syllables, fast enough to recover after a loud noise.
+    static let decayPerSecond: Float = 6
+    static let decayPerWindow = decayPerSecond * AudioLevelMath.windowDuration
+    private static let peakRange = (minimumCeiling - headroom)...(maximumCeiling - headroom)
+
+    private var peak = AdaptiveLevelScale.peakRange.lowerBound
+
+    var ceiling: Float { peak + Self.headroom }
+
+    // Every window ages the peak, silent ones included.
+    mutating func level(rms: Float) -> Float {
+        let decayed = peak - Self.decayPerWindow
+        guard rms > AudioLevelMath.silentRMS else {
+            peak = max(decayed, Self.peakRange.lowerBound)
+            return AudioLevelMath.levelRange.lowerBound
+        }
+        let decibels = AudioLevelMath.decibels(rms: rms)
+        peak = min(max(max(decibels, decayed), Self.peakRange.lowerBound), Self.peakRange.upperBound)
+        let floor = ceiling - Self.dynamicRange
+        let level = (decibels - floor) / Self.dynamicRange
+        return min(max(level, AudioLevelMath.levelRange.lowerBound), AudioLevelMath.levelRange.upperBound)
     }
 }
 
@@ -31,7 +58,7 @@ struct LevelWindower {
             sampleCount += 1
             guard sampleCount == AudioLevelMath.windowSampleCount else { continue }
             let rms = (sumOfSquares / Double(sampleCount)).squareRoot() / AudioLevelMath.int16FullScale
-            emit(AudioLevelMath.normalizedLevel(rms: Float(rms)))
+            emit(Float(rms))
             sumOfSquares = .zero
             sampleCount = .zero
         }
@@ -42,39 +69,40 @@ final class AudioLevelMeter: Sendable {
     static let defaultCapacity = 20
     private static let minimumCapacity = 1
 
-    private struct Ring {
+    private struct State {
         var levels: [Float]
         var nextIndex = Int.zero
+        var scale = AdaptiveLevelScale()
     }
 
     let capacity: Int
-    private let ring: Mutex<Ring>
+    private let state: Mutex<State>
 
     init(capacity: Int = AudioLevelMeter.defaultCapacity) {
         let resolved = max(capacity, Self.minimumCapacity)
         self.capacity = resolved
-        ring = Mutex(Ring(levels: Array(repeating: AudioLevelMath.levelRange.lowerBound, count: resolved)))
+        state = Mutex(State(levels: Array(repeating: AudioLevelMath.levelRange.lowerBound, count: resolved)))
     }
 
-    func push(_ level: Float) {
-        let clamped = min(max(level, AudioLevelMath.levelRange.lowerBound), AudioLevelMath.levelRange.upperBound)
-        ring.withLock { ring in
-            ring.levels[ring.nextIndex] = clamped
-            ring.nextIndex = (ring.nextIndex + 1) % capacity
+    func push(rms: Float) {
+        state.withLock { state in
+            state.levels[state.nextIndex] = state.scale.level(rms: rms)
+            state.nextIndex = (state.nextIndex + 1) % capacity
         }
     }
 
     // Oldest first, newest last; slots never written stay zero at the oldest end.
     func snapshot() -> [Float] {
-        ring.withLock { ring in
-            Array(ring.levels[ring.nextIndex...] + ring.levels[..<ring.nextIndex])
+        state.withLock { state in
+            Array(state.levels[state.nextIndex...] + state.levels[..<state.nextIndex])
         }
     }
 
+    // Clears only the bars; the scale stays calibrated because the same microphone is normally reused.
     func reset() {
-        ring.withLock { ring in
-            ring.levels = Array(repeating: AudioLevelMath.levelRange.lowerBound, count: capacity)
-            ring.nextIndex = .zero
+        state.withLock { state in
+            state.levels = Array(repeating: AudioLevelMath.levelRange.lowerBound, count: capacity)
+            state.nextIndex = .zero
         }
     }
 }

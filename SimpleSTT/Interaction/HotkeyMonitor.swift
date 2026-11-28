@@ -16,6 +16,9 @@ final class HotkeyMonitor {
     private var gesture = ShortcutGesture()
     private var flagsMonitors: [Any] = []
     private var keyDownMonitors: [Any] = []
+    private var activationTask: Task<Void, Never>?
+    private var activationGeneration = Int.zero
+    private var isDictationInFlight = false
 
     init(
         bindings: @escaping () -> [ShortcutBinding],
@@ -26,8 +29,11 @@ final class HotkeyMonitor {
         self.captureState = captureState
         self.onAction = onAction
         captureState.onBegin = { [weak self] in
-            guard let self, self.gesture.interrupt() else { return }
-            self.onAction(.cancel)
+            guard let self else { return }
+            let interrupted = self.updatingGesture { self.gesture.interrupt() }
+            if interrupted {
+                self.onAction(.cancel)
+            }
         }
     }
 
@@ -36,17 +42,63 @@ final class HotkeyMonitor {
     func start() {
         guard flagsMonitors.isEmpty else { return }
         flagsMonitors = installMonitors(for: .flagsChanged, kind: .flagsChanged)
+        updateKeyDownMonitors()
     }
 
-    // keyDown is observed only during a dictation so ordinary typing is never seen while idle.
     func setKeyDownObservation(_ enabled: Bool) {
-        if enabled {
-            guard isStarted, keyDownMonitors.isEmpty else { return }
+        isDictationInFlight = enabled
+        updateKeyDownMonitors()
+    }
+
+    // keyDown is observed only while a shortcut key is held or a dictation runs, so ordinary typing is never seen.
+    private func updateKeyDownMonitors() {
+        if isStarted && (isDictationInFlight || gesture.isPending || gesture.isHeld) {
+            guard keyDownMonitors.isEmpty else { return }
             keyDownMonitors = installMonitors(for: .keyDown, kind: .keyDown)
         } else {
             keyDownMonitors.forEach(NSEvent.removeMonitor)
             keyDownMonitors = []
         }
+    }
+
+    // Every gesture change passes here: the timer follows pending, key-down observation follows pending, held and dictation.
+    private func updatingGesture<Result>(_ change: () -> Result) -> Result {
+        let wasPending = gesture.isPending
+        let result = change()
+        let isPending = gesture.isPending
+        if !wasPending && isPending {
+            scheduleActivation()
+        } else if wasPending && !isPending {
+            activationTask?.cancel()
+            activationTask = nil
+        }
+        updateKeyDownMonitors()
+        return result
+    }
+
+    private func scheduleActivation() {
+        activationTask?.cancel()
+        activationTask = nil
+        guard let deadline = gesture.activationDeadline else { return }
+        activationGeneration += 1
+        let generation = activationGeneration
+        activationTask = Task { [weak self] in
+            let remaining = max(.zero, deadline - ProcessInfo.processInfo.systemUptime)
+            try? await Task.sleep(for: .seconds(remaining))
+            guard !Task.isCancelled else { return }
+            self?.activationElapsed(deadline: deadline, generation: generation)
+        }
+    }
+
+    private func activationElapsed(deadline: TimeInterval, generation: Int) {
+        if generation == activationGeneration {
+            activationTask = nil
+        }
+        // Clamped to the deadline, which the gesture checks with the same expression, so a lagging clock never reads as early.
+        let time = max(ProcessInfo.processInfo.systemUptime, deadline)
+        let input = ShortcutGesture.Input.activationElapsed(at: time)
+        guard let action = updatingGesture({ gesture.handle(input, bindings: bindings()) }) else { return }
+        onAction(action)
     }
 
     private func installMonitors(for mask: NSEvent.EventTypeMask, kind: EventKind) -> [Any] {
@@ -73,7 +125,8 @@ final class HotkeyMonitor {
     private func handle(kind: EventKind, keyCode: Int, flags: UInt64, timestamp: TimeInterval) {
         if captureState.isCapturing {
             guard kind == .flagsChanged else { return }
-            if gesture.suspend(pressed: ModifierKey.pressed(inFlags: flags)) {
+            let pressed = ModifierKey.pressed(inFlags: flags)
+            if updatingGesture({ gesture.suspend(pressed: pressed) }) {
                 onAction(.cancel)
             }
             return
@@ -86,7 +139,8 @@ final class HotkeyMonitor {
         case .keyDown:
             input = .otherKeyPressed(isEscape: keyCode == Self.escapeKeyCode)
         }
-        guard let action = gesture.handle(input, bindings: bindings()) else { return }
+        let currentBindings = bindings()
+        guard let action = updatingGesture({ gesture.handle(input, bindings: currentBindings) }) else { return }
         onAction(action)
     }
 }

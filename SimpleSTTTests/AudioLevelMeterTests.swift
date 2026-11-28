@@ -5,10 +5,10 @@ import Testing
 struct AudioLevelMeterTests {
     private static let capacity = 4
     private static let accuracy: Float = 0.0001
-    private static let halfLevel: Float = 0.5
     private static let int16Max = Int16.max
-    private static let overshootLevel: Float = 3
-    private static let negativeLevel: Float = -3
+    private static let fullScaleRMS: Float = 1
+    private static let silentRMS: Float = 0
+    private static let windowsPerSecond = 50
 
     private static func collect(_ windower: inout LevelWindower, _ samples: [Int16]) -> [Float] {
         var levels: [Float] = []
@@ -20,68 +20,103 @@ struct AudioLevelMeterTests {
         Array(repeating: value, count: count)
     }
 
+    private static func rms(decibels: Float) -> Float {
+        pow(10, decibels / 20)
+    }
+
+    private static func isClose(_ value: Float, _ expected: Float) -> Bool {
+        abs(value - expected) < accuracy
+    }
+
     @Test func snapshotIsZeroPaddedOldestToNewest() {
         let meter = AudioLevelMeter(capacity: Self.capacity)
         #expect(meter.snapshot() == [0, 0, 0, 0])
 
-        meter.push(0.25)
-        meter.push(Self.halfLevel)
-        #expect(meter.snapshot() == [0, 0, 0.25, Self.halfLevel])
+        meter.push(rms: Self.fullScaleRMS)
+        meter.push(rms: Self.silentRMS)
+        meter.push(rms: Self.fullScaleRMS)
+        #expect(meter.snapshot() == [0, 1, 0, 1])
     }
 
     @Test func overflowDropsOldest() {
         let meter = AudioLevelMeter(capacity: Self.capacity)
-        for value in stride(from: Float(0.1), through: 0.6, by: 0.1) { meter.push(value) }
+        let sequence = [Self.fullScaleRMS, Self.silentRMS, Self.fullScaleRMS, Self.silentRMS, Self.fullScaleRMS, Self.fullScaleRMS]
+        for rms in sequence { meter.push(rms: rms) }
 
-        let snapshot = meter.snapshot()
-        #expect(snapshot.count == Self.capacity)
-        #expect(snapshot == [0.3, 0.4, 0.5, 0.6])
+        #expect(meter.snapshot() == [1, 0, 1, 1])
     }
 
     @Test func resetClears() {
         let meter = AudioLevelMeter(capacity: Self.capacity)
-        meter.push(Self.halfLevel)
+        meter.push(rms: Self.fullScaleRMS)
         meter.reset()
 
         #expect(meter.snapshot() == [0, 0, 0, 0])
-        meter.push(0.25)
-        #expect(meter.snapshot() == [0, 0, 0, 0.25])
+        meter.push(rms: Self.fullScaleRMS)
+        #expect(meter.snapshot() == [0, 0, 0, 1])
     }
 
-    @Test func pushClampsOutOfRangeLevels() {
+    @Test func scaleSurvivesReset() throws {
         let meter = AudioLevelMeter(capacity: Self.capacity)
-        meter.push(Self.overshootLevel)
-        meter.push(Self.negativeLevel)
-        #expect(meter.snapshot() == [0, 0, 1, 0])
+        meter.push(rms: Self.rms(decibels: -10))
+        meter.reset()
+        meter.push(rms: Self.rms(decibels: -30))
+
+        // A fresh scale would pin -30 dB at the top; the kept one maps it low.
+        #expect(meter.snapshot().dropLast().allSatisfy { $0 == 0 })
+        let level = try #require(meter.snapshot().last)
+        #expect(Self.isClose(level, 0.0848))
     }
 
-    @Test func silenceMapsToZero() {
-        #expect(AudioLevelMath.normalizedLevel(rms: 0) == 0)
+    @Test func quietSourceKeepsMinimumCeiling() {
+        var scale = AdaptiveLevelScale()
+        let level = scale.level(rms: Self.rms(decibels: -42))
+        #expect(Self.isClose(level, 0.72))
+        #expect(scale.ceiling == -35)
     }
 
-    @Test func fullScaleMapsToOne() {
-        #expect(AudioLevelMath.normalizedLevel(rms: 1) == 1)
+    @Test func loudSourceRaisesCeilingAndQuieterWindowMapsLow() {
+        var scale = AdaptiveLevelScale()
+        let loud = scale.level(rms: Self.rms(decibels: -10))
+        #expect(Self.isClose(scale.ceiling, -7))
+        #expect(Self.isClose(loud, 0.88))
+
+        let quieter = scale.level(rms: Self.rms(decibels: -30))
+        #expect(Self.isClose(quieter, 0.0848))
     }
 
-    @Test func knownRMSMapsLinearlyInDecibels() {
-        let midpointDecibels = Double(AudioLevelMath.floorDecibels + AudioLevelMath.ceilingDecibels) / 2
-        let rms = Float(pow(10, midpointDecibels / Double(AudioLevelMath.decibelsPerDecade)))
-        #expect(abs(AudioLevelMath.normalizedLevel(rms: rms) - Self.halfLevel) < Self.accuracy)
+    @Test func ceilingDecaysAtStatedRateAndStopsAtMinimum() {
+        var scale = AdaptiveLevelScale()
+        _ = scale.level(rms: Self.rms(decibels: -10))
+        for _ in 0..<Self.windowsPerSecond { _ = scale.level(rms: Self.silentRMS) }
+        #expect(abs(scale.ceiling - -13) < 0.001)
+
+        for _ in 0..<(Self.windowsPerSecond * 4) { _ = scale.level(rms: Self.silentRMS) }
+        #expect(scale.ceiling == -35)
     }
 
-    @Test func outOfRangeValuesClamp() {
-        let belowFloor = Float(pow(10, Double(AudioLevelMath.floorDecibels - 20) / Double(AudioLevelMath.decibelsPerDecade)))
-        #expect(AudioLevelMath.normalizedLevel(rms: belowFloor) == 0)
-        #expect(AudioLevelMath.normalizedLevel(rms: Self.overshootLevel) == 1)
+    @Test func fullScaleKeepsMaximumCeilingAndMapsToOne() {
+        var scale = AdaptiveLevelScale()
+        #expect(scale.level(rms: Self.fullScaleRMS) == 1)
+        #expect(scale.ceiling == 0)
+        #expect(scale.level(rms: Self.fullScaleRMS) == 1)
+        #expect(scale.ceiling == 0)
     }
 
-    @Test func fullScaleSamplesProduceTopLevel() {
+    @Test func zeroRMSMapsToZero() {
+        var scale = AdaptiveLevelScale()
+        #expect(scale.level(rms: Self.silentRMS) == 0)
+    }
+
+    @Test func fullScaleSamplesProduceFullScaleRMS() throws {
         var windower = LevelWindower()
         let levels = Self.collect(&windower, Self.constantSamples(Self.int16Max, count: AudioLevelMath.windowSampleCount))
-        #expect(levels == [1])
+        let rms = try #require(levels.first)
+        #expect(levels.count == 1)
+        #expect(Self.isClose(rms, 1))
     }
 
-    @Test func zeroSamplesProduceSilentLevel() {
+    @Test func zeroSamplesProduceSilentRMS() {
         var windower = LevelWindower()
         let levels = Self.collect(&windower, Self.constantSamples(0, count: AudioLevelMath.windowSampleCount))
         #expect(levels == [0])
@@ -107,7 +142,8 @@ struct AudioLevelMeterTests {
         let third = Self.collect(&windower, Self.constantSamples(Self.int16Max, count: AudioLevelMath.windowSampleCount))
 
         #expect(first.isEmpty)
-        #expect(second == [1])
-        #expect(third == [1])
+        #expect(second.count == 1)
+        #expect(Self.isClose(second.first ?? .zero, Self.fullScaleRMS))
+        #expect(third.count == 1)
     }
 }

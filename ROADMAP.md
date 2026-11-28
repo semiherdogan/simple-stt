@@ -37,7 +37,6 @@ Names and technical terms are sometimes misheard, mostly English terms inside Tu
 - Shortcuts that include a non-modifier key. This needs an event tap that can consume the key, where today's listen-only monitors cannot.
 - Toggle recording mode (press to start, press again to stop).
 - Microphone selection. The system default input is used today.
-- Optional waveform display sensitivity slider in Settings if mic levels vary. Keep the current calibration as the default; affect visualization only, not microphone gain, recorded audio or recognition.
 
 ## Decided against
 
@@ -46,3 +45,4 @@ Names and technical terms are sometimes misheard, mostly English terms inside Tu
 - **Transcription history.** Only the most recent transcription is kept, in memory, until the app quits.
 - **A setting to turn clipboard restore off.** It is always on.
 - **Using the asset status API to detect installed languages.** Measured: `AssetInventory.status(forModules:)` reported `supported` for installed and for missing languages alike, and a missing language fails at analysis with `SFSpeechErrorDomain` code 3. The app compares against `DictationTranscriber.installedLocales` instead.
+- **A waveform sensitivity setting.** A fixed scale fit one microphone and saturated on a louder one. The bars now scale themselves to the microphone, which only affects the display.

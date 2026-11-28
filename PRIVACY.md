@@ -23,7 +23,7 @@ SimpleSTT has no server, no account and no telemetry. This page lists what the a
 ## Keyboard
 
 - SimpleSTT listens for modifier keys (Command, Option, Control, Shift, Fn) so it can notice your shortcut. This needs the Accessibility permission.
-- Other keys are observed only while a dictation is in progress, to cancel it when you press Escape or another key.
+- Other keys are observed only while you hold a dictation shortcut or a dictation is in progress, to tell a dictation apart from an ordinary keyboard shortcut and to cancel when you press Escape or another key.
 - No key press is stored or sent anywhere.
 
 ## Stored on your Mac

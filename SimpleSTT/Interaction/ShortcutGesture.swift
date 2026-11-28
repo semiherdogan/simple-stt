@@ -2,10 +2,13 @@ import Foundation
 
 struct ShortcutGesture: Sendable, Equatable {
     static let minimumHold: TimeInterval = 0.3
+    // Long enough to tell a dictation hold from a modifier used in another app's shortcut.
+    static let activationDelay: TimeInterval = 0.15
 
     enum Input: Sendable, Equatable {
         case modifiersChanged(pressed: Set<ModifierKey>, at: TimeInterval)
         case otherKeyPressed(isEscape: Bool)
+        case activationElapsed(at: TimeInterval)
     }
 
     enum Action: Sendable, Equatable {
@@ -20,6 +23,7 @@ struct ShortcutGesture: Sendable, Equatable {
         // The bindings are snapshotted at the start so a settings change mid-hold cannot strand the gesture.
         case held(active: ShortcutBinding, since: TimeInterval, bindings: [ShortcutBinding])
         case idle
+        case pending(active: ShortcutBinding, since: TimeInterval, bindings: [ShortcutBinding])
         case suppressed
     }
 
@@ -33,6 +37,16 @@ struct ShortcutGesture: Sendable, Equatable {
         return false
     }
 
+    var isPending: Bool {
+        if case .pending = phase { return true }
+        return false
+    }
+
+    var activationDeadline: TimeInterval? {
+        if case .pending(_, let since, _) = phase { return since + Self.activationDelay }
+        return nil
+    }
+
     mutating func handle(_ input: Input, bindings: [ShortcutBinding]) -> Action? {
         switch input {
         case .modifiersChanged(let pressed, let time):
@@ -41,6 +55,8 @@ struct ShortcutGesture: Sendable, Equatable {
             return modifiersChanged(pressed: pressed, previous: previous, at: time, bindings: bindings)
         case .otherKeyPressed(let isEscape):
             return otherKeyPressed(isEscape: isEscape)
+        case .activationElapsed(let time):
+            return activationElapsed(at: time)
         }
     }
 
@@ -54,9 +70,18 @@ struct ShortcutGesture: Sendable, Equatable {
 
     // Cancels an in-flight hold when capture starts without key events to read pressed state from.
     mutating func interrupt() -> Bool {
-        guard isHeld else { return false }
+        let wasHeld = isHeld
+        guard wasHeld || isPending else { return false }
         phase = .suppressed
-        return true
+        return wasHeld
+    }
+
+    private mutating func activationElapsed(at time: TimeInterval) -> Action? {
+        // Rejects a stale earlier timer; written as activationDeadline is, so exactly the deadline always passes.
+        guard case .pending(let active, let since, let snapshot) = phase,
+              time >= since + Self.activationDelay else { return nil }
+        phase = .held(active: active, since: since, bindings: snapshot)
+        return .start(active)
     }
 
     private mutating func modifiersChanged(
@@ -70,8 +95,21 @@ struct ShortcutGesture: Sendable, Equatable {
             // Reaching an exact match by releasing a key never starts anything.
             let keyWentDown = !pressed.isSubset(of: previous)
             guard keyWentDown, let binding = bindings.firstMatch(for: pressed) else { return nil }
-            phase = .held(active: binding, since: time, bindings: bindings)
-            return .start(binding)
+            phase = .pending(active: binding, since: time, bindings: bindings)
+            return nil
+
+        case .pending(let active, let since, let snapshot):
+            guard active.keys.isSubset(of: pressed) else {
+                phase = .idle
+                return nil
+            }
+            guard pressed != active.keys else { return nil }
+            if let other = snapshot.firstMatch(for: pressed) {
+                phase = .pending(active: other, since: since, bindings: snapshot)
+                return nil
+            }
+            phase = .suppressed
+            return nil
 
         case .held(let active, let since, let snapshot):
             guard active.keys.isSubset(of: pressed) else {
@@ -100,6 +138,9 @@ struct ShortcutGesture: Sendable, Equatable {
             phase = .suppressed
             // Escape must abort in-flight work even when the coordinator is processing.
             return isEscape ? .escape : .cancel
+        case .pending:
+            phase = .suppressed
+            return isEscape ? .escape : nil
         case .idle:
             return isEscape ? .escape : nil
         case .suppressed:
