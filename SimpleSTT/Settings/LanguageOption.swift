@@ -10,9 +10,14 @@ struct LanguageOption: Hashable, Sendable {
         Locale.current.localizedString(forIdentifier: identifier) ?? identifier
     }
 
-    static func installed() async -> [LanguageOption] {
-        await AppleDictationEngine.installedLocales()
-            .map { LanguageOption(identifier: $0.identifier, label: label(for: $0.identifier)) }
+    // BCP 47 form so "en-US" and "en_US" compare equal, as in AppleDictationEngine.isInstalled.
+    static func comparisonKey(_ identifier: String) -> String {
+        Locale(identifier: identifier).identifier(.bcp47)
+    }
+
+    static func options(for identifiers: [String]) -> [LanguageOption] {
+        identifiers
+            .map { LanguageOption(identifier: $0, label: label(for: $0)) }
             .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 

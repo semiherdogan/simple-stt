@@ -8,6 +8,15 @@ A small macOS menu bar app for dictation. Hold a shortcut, speak, release, and t
 
 Free and open source. No account, no telemetry, no subscription.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/overlay.png" width="520" alt="The recording overlay with a live waveform">
+</p>
+<p align="center">
+  <img src="docs/screenshots/settings.png" width="520" alt="The Settings window">
+</p>
+
 ## Features
 
 - **Push to talk:** hold a shortcut to record, release to transcribe. Escape cancels.
@@ -52,7 +61,7 @@ Hold **Right Command**, speak, and release. The waveform icon in the menu bar an
 - Escape cancels a recording or a transcription in progress.
 - If you switch to another app before the text arrives, nothing is pasted there. The text stays on the clipboard, and **Copy Last Transcription** in the menu brings it back later.
 
-**Settings...** in the menu holds the engine, shortcuts, overlay position and launch at login, and a button that opens the welcome window again. While a permission is missing, the menu also shows **Setup Guide...**.
+**Settings...** in the menu holds the engine, shortcuts, on-device languages, overlay position and launch at login, and a button that opens the welcome window again. While a permission is missing, the menu also shows **Setup Guide...**.
 
 ### Shortcuts
 
@@ -60,7 +69,7 @@ Record as many shortcuts as you like. A shortcut is one or more modifier keys: C
 
 ### Engines
 
-**Apple (on device)** is the default. Audio is transcribed on your Mac and is not sent anywhere. Each shortcut has its own language, and the list shows the dictation languages installed on your Mac. macOS manages those under **System Settings > Keyboard > Dictation**.
+**Apple (on device)** is the default. Audio is transcribed on your Mac and is not sent anywhere. Each shortcut has its own language. Shortcuts can use the dictation languages installed on your Mac, and **Download Language...** in Settings adds more. macOS downloads them from Apple.
 
 **OpenAI Compatible** uploads the recording to the endpoint you configure:
 

@@ -14,6 +14,8 @@ final class AppEnvironment {
     let headerStore: CustomHeaderStore
     let permissions: Permissions
     let captureState: ShortcutCaptureState
+    // App lifetime, so a running download survives closing and reopening Settings.
+    let languages = LanguageCatalog()
     let coordinator: DictationCoordinator
     private let hotkeyMonitor: HotkeyMonitor
     private let overlay: OverlayController?

@@ -40,7 +40,7 @@ SimpleSTT makes exactly one kind of request: the transcription upload of the Ope
 - Redirects are not followed.
 - There is no analytics, crash reporting or update check.
 
-macOS may contact Apple on its own behalf, for example to download dictation languages. That is outside the app.
+When you choose **Download Language...** in Settings, macOS downloads that dictation language from Apple. The download is performed by the system, and SimpleSTT sends nothing of its own. macOS may also contact Apple on its own behalf.
 
 ## Permissions
 

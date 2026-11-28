@@ -9,6 +9,7 @@ struct SettingsView: View {
     let keychain: KeychainStore
     let headerStore: CustomHeaderStore
     let captureState: ShortcutCaptureState
+    let languages: LanguageCatalog
     let showSetupGuide: () -> Void
 
     @State private var apiKey = ""
@@ -35,7 +36,13 @@ struct SettingsView: View {
             if settings.engineKind == .openAICompatible {
                 CustomHeadersSection(store: headerStore)
             }
-            ShortcutsSection(settings: settings, captureState: captureState)
+            ShortcutsSection(settings: settings, captureState: captureState, languages: languages)
+            if settings.engineKind == .appleDictation {
+                LanguagesSection(
+                    languages: languages,
+                    inUse: Set(settings.shortcuts.map(\.language)).subtracting([ShortcutBinding.unsetLanguage])
+                )
+            }
             Section {
                 Toggle("Launch at login", isOn: Binding(
                     get: { launchAtLogin.isRegistered },
@@ -69,6 +76,14 @@ struct SettingsView: View {
         .onAppear {
             loadAPIKey()
             launchAtLogin.reload()
+        }
+        .task(id: settings.engineKind) {
+            guard settings.engineKind == .appleDictation else { return }
+            await languages.reload()
+            settings.fillUnsetLanguages(with: languages.suggested)
+        }
+        .onChange(of: languages.installed) {
+            settings.fillUnsetLanguages(with: languages.suggested)
         }
     }
 

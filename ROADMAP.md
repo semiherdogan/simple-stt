@@ -12,16 +12,9 @@ SimpleSTT is in daily personal use. This file lists what is planned next and wha
 - Copy Last Transcription, launch at login, `make install`.
 - A welcome window on first launch that explains and requests the two permissions.
 - A time limit on on-device analysis, so a stalled transcription fails instead of hanging.
+- Downloading on-device dictation languages from Settings, performed by macOS.
 
 ## Next
-
-### Download on-device languages from Settings
-
-Today the language pickers list only languages already installed on the Mac. Installing another one means leaving the app.
-
-- Use Apple's own asset delivery: `AssetInventory.assetInstallationRequest(supporting:)` followed by `downloadAndInstall()`, with its `Progress` shown in Settings. The app downloads nothing itself and hosts no models.
-- List supported but not installed languages in a separate group with a Download action.
-- Measured: a language that is supported but not installed fails at analysis with `SFSpeechErrorDomain` code 3. `AssetInventory.status(forModules:)` reported `supported` for installed and for missing languages alike, so it cannot be used to tell them apart. `DictationTranscriber.installedLocales` and a non-nil installation request can.
 
 ### Custom terms for the on-device engine
 
@@ -52,3 +45,4 @@ Names and technical terms are sometimes misheard, mostly English terms inside Tu
 - **Automatic fallback from the on-device engine to the network.** A failure of the local engine is shown as a failure. Audio never leaves the Mac unless the remote engine is selected.
 - **Transcription history.** Only the most recent transcription is kept, in memory, until the app quits.
 - **A setting to turn clipboard restore off.** It is always on.
+- **Using the asset status API to detect installed languages.** Measured: `AssetInventory.status(forModules:)` reported `supported` for installed and for missing languages alike, and a missing language fails at analysis with `SFSpeechErrorDomain` code 3. The app compares against `DictationTranscriber.installedLocales` instead.

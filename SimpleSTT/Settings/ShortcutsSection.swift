@@ -9,7 +9,6 @@ struct ShortcutsSection: View {
     static let emptyShortcutLabel = "Record shortcut"
     static let capturingLabel = "Press keys, then release"
     static let chooseLanguageLabel = "Choose language"
-    static let installedLanguagesCaption = "Only languages installed on this Mac are listed."
 
     private enum Symbol {
         static let delete = "minus.circle"
@@ -17,10 +16,9 @@ struct ShortcutsSection: View {
 
     @Bindable var settings: SettingsStore
     let captureState: ShortcutCaptureState
+    let languages: LanguageCatalog
 
     @State private var recorder = ShortcutRecorder()
-    @State private var languageOptions: [LanguageOption]?
-    @State private var suggestedLanguage: String?
 
     var body: some View {
         Section(Self.title) {
@@ -49,26 +47,12 @@ struct ShortcutsSection: View {
             }
             Button("Add shortcut") {
                 settings.shortcuts.append(
-                    ShortcutBinding(language: suggestedLanguage ?? ShortcutBinding.unsetLanguage)
+                    ShortcutBinding(language: languages.suggested ?? ShortcutBinding.unsetLanguage)
                 )
             }
             Text(Self.caption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if settings.engineKind == .appleDictation {
-                Text(Self.installedLanguagesCaption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .task(id: settings.engineKind) {
-            guard settings.engineKind == .appleDictation else { return }
-            async let installed = LanguageOption.installed()
-            async let suggested = LanguageOption.suggested()
-            languageOptions = await installed
-            let suggestion = await suggested
-            suggestedLanguage = suggestion
-            settings.fillUnsetLanguages(with: suggestion)
         }
         .onDisappear { recorder.end() }
     }
@@ -95,7 +79,7 @@ struct ShortcutsSection: View {
                 Text(Self.chooseLanguageLabel).tag(ShortcutBinding.unsetLanguage)
             }
             ForEach(
-                LanguageOption.displayed(languageOptions, selected: selection.wrappedValue),
+                LanguageOption.displayed(languages.installed, selected: selection.wrappedValue),
                 id: \.self
             ) { option in
                 Text(option.label).tag(option.identifier)

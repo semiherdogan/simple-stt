@@ -24,6 +24,7 @@ struct SimpleSTTApp: App {
                 keychain: environment.keychain,
                 headerStore: environment.headerStore,
                 captureState: environment.captureState,
+                languages: environment.languages,
                 showSetupGuide: { [environment] in environment.presentOnboarding() }
             )
         }

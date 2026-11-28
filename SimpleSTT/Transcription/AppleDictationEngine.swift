@@ -10,7 +10,7 @@ struct AppleDictationEngine: TranscriptionEngine {
     static let analysisTimeoutPerAudioSecond = 1.0
 
     // Only the long dictation preset delivers final results in a one-shot analysis.
-    private static var preset: DictationTranscriber.Preset { .longDictation }
+    static var preset: DictationTranscriber.Preset { .longDictation }
 
     let languageIdentifier: String
 
