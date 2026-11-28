@@ -6,19 +6,19 @@ enum AudioLevelMath {
     static let windowDuration = Float(windowSampleCount) / Float(AudioRecorder.targetSampleRate)
     static let decibelsPerDecade: Float = 20
     static let int16FullScale: Double = 32_768
-    static let silentRMS: Float = 0
+    static let silentACRMS: Float = 0
     static let levelRange: ClosedRange<Float> = 0...1
 
-    static func decibels(rms: Float) -> Float {
-        decibelsPerDecade * log10(rms)
+    static func decibels(acRMS: Float) -> Float {
+        decibelsPerDecade * log10(acRMS)
     }
 }
 
 // Maps window levels onto a range that follows the loudest recent input, so any microphone fills the bars.
 struct AdaptiveLevelScale: Sendable, Equatable {
-    static let dynamicRange: Float = 25
-    // A quiet built-in microphone at normal speaking distance stays on this ceiling.
-    static let minimumCeiling: Float = -35
+    static let dynamicRange: Float = 22
+    // Resting range chosen from built-in and USB microphone recordings so room noise stays below the floor.
+    static let minimumCeiling: Float = -32
     static let maximumCeiling: Float = 0
     // Keeps loud speech near the top without pinning every bar.
     static let headroom: Float = 3
@@ -32,13 +32,13 @@ struct AdaptiveLevelScale: Sendable, Equatable {
     var ceiling: Float { peak + Self.headroom }
 
     // Every window ages the peak, silent ones included.
-    mutating func level(rms: Float) -> Float {
+    mutating func level(acRMS: Float) -> Float {
         let decayed = peak - Self.decayPerWindow
-        guard rms > AudioLevelMath.silentRMS else {
+        guard acRMS > AudioLevelMath.silentACRMS else {
             peak = max(decayed, Self.peakRange.lowerBound)
             return AudioLevelMath.levelRange.lowerBound
         }
-        let decibels = AudioLevelMath.decibels(rms: rms)
+        let decibels = AudioLevelMath.decibels(acRMS: acRMS)
         peak = min(max(max(decibels, decayed), Self.peakRange.lowerBound), Self.peakRange.upperBound)
         let floor = ceiling - Self.dynamicRange
         let level = (decibels - floor) / Self.dynamicRange
@@ -46,19 +46,26 @@ struct AdaptiveLevelScale: Sendable, Equatable {
     }
 }
 
-// Accumulates squares instead of storing samples, so the audio thread never allocates.
+// Accumulates sums instead of storing samples, so the audio thread never allocates.
 struct LevelWindower {
+    private var sum: Double = .zero
     private var sumOfSquares: Double = .zero
     private var sampleCount = Int.zero
 
     mutating func consume(_ samples: UnsafeBufferPointer<Int16>, emit: (Float) -> Void) {
         for sample in samples {
             let value = Double(sample)
+            sum += value
             sumOfSquares += value * value
             sampleCount += 1
             guard sampleCount == AudioLevelMath.windowSampleCount else { continue }
-            let rms = (sumOfSquares / Double(sampleCount)).squareRoot() / AudioLevelMath.int16FullScale
-            emit(Float(rms))
+            // Some USB microphones add a constant offset that plain RMS would read as sound.
+            let count = Double(sampleCount)
+            let mean = sum / count
+            let variance = max(.zero, sumOfSquares / count - mean * mean)
+            let acRMS = variance.squareRoot() / AudioLevelMath.int16FullScale
+            emit(Float(acRMS))
+            sum = .zero
             sumOfSquares = .zero
             sampleCount = .zero
         }
@@ -84,9 +91,9 @@ final class AudioLevelMeter: Sendable {
         state = Mutex(State(levels: Array(repeating: AudioLevelMath.levelRange.lowerBound, count: resolved)))
     }
 
-    func push(rms: Float) {
+    func push(acRMS: Float) {
         state.withLock { state in
-            state.levels[state.nextIndex] = state.scale.level(rms: rms)
+            state.levels[state.nextIndex] = state.scale.level(acRMS: acRMS)
             state.nextIndex = (state.nextIndex + 1) % capacity
         }
     }

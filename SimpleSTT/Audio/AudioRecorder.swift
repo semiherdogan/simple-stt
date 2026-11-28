@@ -197,7 +197,7 @@ private final class CaptureBuffer: @unchecked Sendable {
     private func publishLevels(of output: AVAudioPCMBuffer, windower: inout LevelWindower) {
         guard output.frameLength > 0, let samples = output.int16ChannelData else { return }
         let window = UnsafeBufferPointer(start: samples[0], count: Int(output.frameLength))
-        windower.consume(window) { levelMeter.push(rms: $0) }
+        windower.consume(window) { levelMeter.push(acRMS: $0) }
     }
 
     private func append(_ output: AVAudioPCMBuffer, to pcm: inout Data) {

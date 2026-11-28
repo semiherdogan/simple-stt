@@ -45,4 +45,4 @@ Names and technical terms are sometimes misheard, mostly English terms inside Tu
 - **Transcription history.** Only the most recent transcription is kept, in memory, until the app quits.
 - **A setting to turn clipboard restore off.** It is always on.
 - **Using the asset status API to detect installed languages.** Measured: `AssetInventory.status(forModules:)` reported `supported` for installed and for missing languages alike, and a missing language fails at analysis with `SFSpeechErrorDomain` code 3. The app compares against `DictationTranscriber.installedLocales` instead.
-- **A waveform sensitivity setting.** A fixed scale fit one microphone and saturated on a louder one. The bars now scale themselves to the microphone, which only affects the display.
+- **A waveform sensitivity setting.** A fixed scale fit one microphone and saturated on a louder one, and a USB microphone with a constant offset in its signal showed high bars in silence. The level is now measured around the signal's mean and the bars scale themselves to the microphone. Only the display is affected.
