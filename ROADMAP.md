@@ -44,6 +44,7 @@ Names and technical terms are sometimes misheard, mostly English terms inside Tu
 - Shortcuts that include a non-modifier key. This needs an event tap that can consume the key, where today's listen-only monitors cannot.
 - Toggle recording mode (press to start, press again to stop).
 - Microphone selection. The system default input is used today.
+- Optional waveform display sensitivity slider in Settings if mic levels vary. Keep the current calibration as the default; affect visualization only, not microphone gain, recorded audio or recognition.
 
 ## Decided against
 
