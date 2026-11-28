@@ -59,9 +59,19 @@ struct AppleDictationEngine: TranscriptionEngine {
         }
         try Task.checkCancellation()
 
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw TranscriptionError.emptyTranscription }
-        return TranscriptionResult(text: trimmed, duration: Date().timeIntervalSince(started))
+        let formatted = try Self.format(text, locale: locale)
+        return TranscriptionResult(text: formatted, duration: Date().timeIntervalSince(started))
+    }
+
+    static func format(_ text: String, locale: Locale) throws -> String {
+        var formatted = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(with: locale)
+        if formatted.hasSuffix("."), !formatted.hasSuffix("..."),
+           formatted.range(of: #"\.\h+\.\h+\.\z"#, options: .regularExpression) == nil {
+            formatted.removeLast()
+            formatted = formatted.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !formatted.isEmpty else { throw TranscriptionError.emptyTranscription }
+        return formatted
     }
 
     static func analysisTimeout(pcmByteCount: Int, sampleRate: Double) -> Duration {

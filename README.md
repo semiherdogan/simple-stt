@@ -69,7 +69,7 @@ Record as many shortcuts as you like. A shortcut is one or more modifier keys: C
 
 ### Engines
 
-**Apple (on device)** is the default. Audio is transcribed on your Mac and is not sent anywhere. Each shortcut has its own language. Shortcuts can use the dictation languages installed on your Mac, and **Download Language...** in Settings adds more. macOS downloads them from Apple.
+**Apple (on device)** is the default. Audio is transcribed on your Mac and is not sent anywhere. Output is lowercase using the recognition language, with a final sentence period removed; ellipses and other punctuation are preserved. Each shortcut has its own language. Shortcuts can use the dictation languages installed on your Mac, and **Download Language...** in Settings adds more. macOS downloads them from Apple.
 
 **OpenAI Compatible** uploads the recording to the endpoint you configure:
 

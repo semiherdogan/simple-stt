@@ -51,6 +51,31 @@ struct AppleDictationEngineTests {
         #expect(AppleDictationEngine.makeBuffer(pcm: pcm, sampleRate: Self.sampleRate) == nil)
     }
 
+    @Test(arguments: [
+        ("İ I ı i.", "tr_TR", "i ı ı i"),
+        ("I.", "en_US", "i"),
+        ("  HELLO, WORLD.  ", "en_US", "hello, world"),
+        ("VERSION 1.5. OK.", "en_US", "version 1.5. ok"),
+        ("REALLY? YES!", "en_US", "really? yes!"),
+        ("WAIT...", "en_US", "wait..."),
+        ("WAIT . . .", "en_US", "wait . . ."),
+        ("WAIT .\u{00A0}.\u{00A0}.", "en_US", "wait .\u{00A0}.\u{00A0}."),
+        ("WAIT .\t.\u{202F} .", "en_US", "wait .\t.\u{202F} ."),
+        ("WAIT .\u{00A0}.\n.", "en_US", "wait .\u{00A0}."),
+        ("WAIT…", "en_US", "wait…"),
+        ("WAIT....", "en_US", "wait....")
+    ])
+    func formatsDictation(input: String, identifier: String, expected: String) throws {
+        #expect(try AppleDictationEngine.format(input, locale: Locale(identifier: identifier)) == expected)
+    }
+
+    @Test(arguments: ["", "  \n", ".", "  .  "])
+    func emptyFormattedDictationThrows(input: String) {
+        #expect(throws: TranscriptionError.emptyTranscription) {
+            try AppleDictationEngine.format(input, locale: Locale(identifier: "en_US"))
+        }
+    }
+
     private static let installed = [Locale(identifier: "tr_TR"), Locale(identifier: "en_US")]
 
     @Test(arguments: ["en_US", "en-US", "tr_TR", "tr-TR"])
