@@ -1,13 +1,19 @@
+import CoreGraphics
 import Testing
 @testable import SimpleSTT
 
-struct WaveformPoolingTests {
-    @Test func poolsConsecutiveLevelsInOrderAndKeepsRemainder() {
-        let levels: [Float] = [0, 0.5, 0.5, 1, 0.125]
-        let count = WaveformPooling.count(for: levels.count)
+struct WaveformStyleTests {
+    @Test func originalRenderingDimensionsAndTiming() {
+        let count: CGFloat = 20
+        let width = count * WaveformStyle.barWidth + (count - 1) * WaveformStyle.barSpacing
 
-        #expect(count == 3)
-        #expect((0..<count).map { WaveformPooling.level(at: $0, in: levels) } == [0.25, 0.75, 0.125])
-        #expect(WaveformPooling.count(for: 0) == 0)
+        #expect(WaveformStyle.barWidth == 2)
+        #expect(WaveformStyle.barSpacing == 1.5)
+        #expect(width == 68.5)
+        #expect(WaveformStyle.height == 16)
+        #expect(WaveformStyle.minimumBarHeight == 2)
+        #expect(WaveformStyle.framesPerSecond == 30)
+        #expect(WaveformStyle.riseFactor == 0.6)
+        #expect(WaveformStyle.fallFactor == 0.25)
     }
 }
