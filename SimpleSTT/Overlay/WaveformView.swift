@@ -2,12 +2,24 @@ import SwiftUI
 
 enum WaveformStyle {
     static let framesPerSecond: Double = 30
-    static let barWidth: CGFloat = 2
-    static let barSpacing: CGFloat = 1.5
+    static let barWidth: CGFloat = 3
+    static let barSpacing: CGFloat = 4
     static let height: CGFloat = 16
     static let minimumBarHeight: CGFloat = 2
     static let riseFactor: Float = 0.6
-    static let fallFactor: Float = 0.25
+    static let fallFactor: Float = 0.45
+}
+
+enum WaveformPooling {
+    static func count(for levelCount: Int) -> Int {
+        levelCount / 2 + levelCount % 2
+    }
+
+    static func level(at index: Int, in levels: [Float]) -> Float {
+        let first = index * 2
+        guard first + 1 < levels.count else { return levels[first] }
+        return (levels[first] + levels[first + 1]) / 2
+    }
 }
 
 @MainActor
@@ -15,12 +27,14 @@ private final class WaveformSmoother {
     private var levels: [Float] = []
 
     func step(toward targets: [Float]) -> [Float] {
-        if levels.count != targets.count {
-            levels = Array(repeating: .zero, count: targets.count)
+        let count = WaveformPooling.count(for: targets.count)
+        if levels.count != count {
+            levels = Array(repeating: .zero, count: count)
         }
-        for index in targets.indices {
-            let factor = targets[index] > levels[index] ? WaveformStyle.riseFactor : WaveformStyle.fallFactor
-            levels[index] += (targets[index] - levels[index]) * factor
+        for index in levels.indices {
+            let target = WaveformPooling.level(at: index, in: targets)
+            let factor = target > levels[index] ? WaveformStyle.riseFactor : WaveformStyle.fallFactor
+            levels[index] += (target - levels[index]) * factor
         }
         return levels
     }
@@ -31,8 +45,8 @@ struct WaveformView: View {
     @State private var smoother = WaveformSmoother()
 
     private var width: CGFloat {
-        let count = CGFloat(levelMeter.capacity)
-        return count * WaveformStyle.barWidth + (count - 1) * WaveformStyle.barSpacing
+        let count = CGFloat(WaveformPooling.count(for: levelMeter.capacity))
+        return count * WaveformStyle.barWidth + max(0, count - 1) * WaveformStyle.barSpacing
     }
 
     var body: some View {
