@@ -8,13 +8,10 @@ A small macOS menu bar app for dictation. Hold a shortcut, speak, release, and t
 
 Free and open source. No account, no telemetry, no subscription.
 
-## Screenshots
+## Preview
 
 <p align="center">
-  <img src="docs/screenshots/overlay.png" width="520" alt="The recording overlay with a live waveform">
-</p>
-<p align="center">
-  <img src="docs/screenshots/settings.png" width="520" alt="The Settings window">
+  <img src="docs/screenshots/simplestt-preview.png" width="520" alt="Illustration of SimpleSTT's ready menu bar icon and recording overlay">
 </p>
 
 ## Features
