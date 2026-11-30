@@ -13,6 +13,7 @@ SimpleSTT is in daily personal use. This file lists what is planned next and wha
 - A welcome window on first launch that explains and requests the two permissions.
 - A time limit on on-device analysis, so a stalled transcription fails instead of hanging.
 - Downloading on-device dictation languages from Settings, performed by macOS.
+- Lowering the system volume while recording, as an option.
 
 ## Next
 

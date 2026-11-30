@@ -19,6 +19,7 @@ final class AppEnvironment {
     let coordinator: DictationCoordinator
     private let hotkeyMonitor: HotkeyMonitor
     private let overlay: OverlayController?
+    private let volumeDucker: OutputVolumeDucker?
     let onboardingModel: OnboardingModel
     private let onboarding: OnboardingController?
     private var menuObserver: (any NSObjectProtocol)?
@@ -45,11 +46,23 @@ final class AppEnvironment {
         let overlay = Self.isRunningTests
             ? nil
             : OverlayController(levelMeter: levelMeter, position: { settings.overlayPosition })
+        let volumeDucker = Self.isRunningTests
+            ? nil
+            : OutputVolumeDucker(
+                volumeControl: CoreAudioOutputVolumeControl(),
+                isEnabled: { settings.lowersOutputWhileRecording },
+                store: UserDefaultsOutputVolumeDuckStore()
+            )
         let onboardingModel = OnboardingModel(permissions: permissions, settings: settings)
         coordinator.onStateChange = { [weak coordinator, weak hotkeyMonitor, weak onboardingModel] state in
             guard let coordinator else { return }
             hotkeyMonitor?.setKeyDownObservation(coordinator.isInFlight)
             overlay?.update(state)
+            if state == .recording {
+                volumeDucker?.recordingStarted()
+            } else {
+                volumeDucker?.recordingEnded()
+            }
             onboardingModel?.refresh()
         }
 
@@ -61,12 +74,14 @@ final class AppEnvironment {
         self.coordinator = coordinator
         self.hotkeyMonitor = hotkeyMonitor
         self.overlay = overlay
+        self.volumeDucker = volumeDucker
         self.onboardingModel = onboardingModel
         self.onboarding = Self.isRunningTests ? nil : OnboardingController(model: onboardingModel)
     }
 
     func bootstrap() {
         guard !Self.isRunningTests else { return }
+        volumeDucker?.restoreAfterUnexpectedExit()
         // The welcome window explains and triggers the permission requests, so launch does not prompt while it shows.
         let showsOnboarding = onboardingModel.resolveLaunch()
         if !showsOnboarding {
@@ -94,6 +109,10 @@ final class AppEnvironment {
             let suggestion = await LanguageOption.suggested()
             settings.fillUnsetLanguages(with: suggestion)
         }
+    }
+
+    func endOutputVolumeDuck() {
+        volumeDucker?.recordingEnded()
     }
 
     func presentOnboarding() {

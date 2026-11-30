@@ -43,12 +43,14 @@ final class SettingsStore {
         // Pre-per-shortcut global language setting, read only to migrate into shortcuts.
         static let legacyDictationLanguage = "settings.dictationLanguage"
         static let hasCompletedOnboarding = "settings.hasCompletedOnboarding"
+        static let lowersOutputWhileRecording = "settings.lowersOutputWhileRecording"
     }
 
     static let defaultShortcutKey = ModifierKey.rightCommand
     static let defaultOverlayPosition = OverlayPosition.notch
     static let defaultEngineKind = TranscriptionEngineKind.appleDictation
     static let defaultHasCompletedOnboarding = false
+    static let defaultLowersOutputWhileRecording = false
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -79,6 +81,10 @@ final class SettingsStore {
         didSet { defaults.set(hasCompletedOnboarding, forKey: DefaultsKey.hasCompletedOnboarding) }
     }
 
+    var lowersOutputWhileRecording: Bool {
+        didSet { defaults.set(lowersOutputWhileRecording, forKey: DefaultsKey.lowersOutputWhileRecording) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let loadedEndpoint = defaults.string(forKey: DefaultsKey.endpoint) ?? ""
@@ -93,6 +99,8 @@ final class SettingsStore {
         )
         hasCompletedOnboarding = defaults.object(forKey: DefaultsKey.hasCompletedOnboarding) as? Bool
             ?? Self.defaultHasCompletedOnboarding
+        lowersOutputWhileRecording = defaults.object(forKey: DefaultsKey.lowersOutputWhileRecording) as? Bool
+            ?? Self.defaultLowersOutputWhileRecording
     }
 
     // Infer the remote engine for upgraded installs that saved an endpoint before engineKind existed.

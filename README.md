@@ -21,6 +21,7 @@ Free and open source. No account, no telemetry, no subscription.
 - **Bring your own endpoint:** any OpenAI-compatible `/audio/transcriptions` API, with the API key and custom HTTP headers kept in the Keychain.
 - **A language per shortcut:** for example Right Command for Turkish and Right Command + Right Shift for English. Adding the second key while recording switches the language. Languages apply to the on-device engine.
 - **Recording overlay:** at the notch, top center or bottom center, with a live waveform. It never takes focus.
+- **Quieter while you speak:** an optional setting turns the system volume down while recording and restores it when you release the shortcut.
 - **Clipboard friendly:** the text is pasted and your previous clipboard contents come back.
 - **Copy Last Transcription** in the menu, and launch at login.
 

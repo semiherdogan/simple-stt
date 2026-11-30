@@ -8,4 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Event monitors and permission prompts need a launched NSApplication, not App.init.
         environment.bootstrap()
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        environment.endOutputVolumeDuck()
+    }
 }

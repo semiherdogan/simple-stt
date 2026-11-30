@@ -48,6 +48,21 @@ struct SettingsStoreTests {
         }
     }
 
+    @Test func lowersOutputWhileRecordingDefaultsToFalse() {
+        withIsolatedDefaults { defaults, _ in
+            #expect(SettingsStore(defaults: defaults).lowersOutputWhileRecording == SettingsStore.defaultLowersOutputWhileRecording)
+            #expect(!SettingsStore.defaultLowersOutputWhileRecording)
+        }
+    }
+
+    @Test func lowersOutputWhileRecordingPersists() {
+        withIsolatedDefaults { defaults, _ in
+            SettingsStore(defaults: defaults).lowersOutputWhileRecording = true
+            #expect(defaults.bool(forKey: SettingsStore.DefaultsKey.lowersOutputWhileRecording))
+            #expect(SettingsStore(defaults: defaults).lowersOutputWhileRecording)
+        }
+    }
+
     @Test func onboardingDefaultsToNotCompleted() {
         withIsolatedDefaults { defaults, _ in
             #expect(!SettingsStore(defaults: defaults).hasCompletedOnboarding)
